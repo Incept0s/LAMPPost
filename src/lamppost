@@ -8,6 +8,8 @@
 #   lamppost status               show all modules
 #   lamppost missing [module...]  list distribution packages a module still needs
 #   lamppost install [module...]  install them (asks for the password once)
+#   lamppost db ...               database instances (lamppost-db addon)
+#   lamppost app ...              Node/Vite apps (lamppost-node addon)
 #
 # Modules: apache mariadb ftp mail tomcat all
 # Everything runs as your user - no password needed. Ports below 1024 are
@@ -448,7 +450,24 @@ case "$cmd" in
         install_modules "${mods[@]}"; exit $? ;;
     __root-install)
         root_install "$@"; exit $? ;;
+    db|app)
+        # the optional addons bring their own command line tools
+        addon=db
+        [ "$cmd" = app ] && addon=node
+        addon_cli="$PREFIX/addons/$addon/bin/lamppost-$addon"
+        if [ ! -x "$addon_cli" ]; then
+            echo "lamppost: '$cmd' needs the lamppost-$addon addon." >&2
+            echo "  Install the lamppost-$addon package, or run ./install.sh --with-$addon in the source tree." >&2
+            exit 3
+        fi
+        api=$(sed -n 's/^[[:space:]]*api[[:space:]]*=[[:space:]]*//p' "$PREFIX/addons/$addon/addon.ini" 2>/dev/null | head -n1)
+        if [ "$api" != 1 ]; then
+            echo "lamppost: lamppost-$addon uses addon API '${api:-unknown}', this LAMPPost supports API 1." >&2
+            echo "  Update LAMPPost and lamppost-$addon to the same release." >&2
+            exit 1
+        fi
+        exec "$addon_cli" "$@" ;;
     *)
-        sed -n '3,17p' "$0" | sed 's/^# \{0,1\}//'
+        sed -n '3,19p' "$0" | sed 's/^# \{0,1\}//'
         exit 2 ;;
 esac

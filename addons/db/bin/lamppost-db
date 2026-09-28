@@ -1,0 +1,295 @@
+#!/bin/bash
+#
+# LAMPPost database instances (the lamppost-db addon), run as "lamppost db"
+#
+#   lamppost db list                            all instances in a table
+#   lamppost db create <name> --engine <engine> [--port N] [--autostart]
+#   lamppost db start|stop|restart [name...]    no name: every instance
+#   lamppost db status [name]                   state as INI, for scripts
+#   lamppost db backup <name>                   into the instance's backups/
+#   lamppost db remove <name>                   stop, then move to .trash/
+#   lamppost db shell <name>                    the engine's command-line client
+#
+# Engines: postgresql
+# Each instance is one folder in /opt/lamppost/databases/<name>/, runs as your
+# user and listens on 127.0.0.1 only.
+#
+# Exit codes: 0 ok, 1 failed, 2 usage, 3 an engine is not installed.
+#
+# shellcheck source-path=SCRIPTDIR/../../../src source-path=SCRIPTDIR/../engines
+set -uo pipefail
+umask 077   # databases, logs and backups are yours alone
+
+# shellcheck disable=SC2034  # used by addon-lib.sh
+PROG="lamppost db"
+ADDON=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+PREFIX=$(cd -- "$ADDON/../.." && pwd)
+ROOT=$PREFIX/databases
+ENGINES=(postgresql)
+
+# shellcheck source=distro.sh
+. "$PREFIX/distro.sh"
+# shellcheck source=addon-lib.sh
+. "$PREFIX/addon-lib.sh"
+
+usage() {
+    sed -n '3,15p' "$0" | sed 's/^# \{0,1\}//'
+    exit 2
+}
+
+# --- engine drivers -------------------------------------------------------------
+# engines/<engine>.sh sets ENGINE_LABEL, ENGINE_KIND (native|file|container)
+# and ENGINE_BASE_PORT, and defines the functions below. They work on the
+# instance loaded by use_instance: NAME, DIR, INI, PORT.
+DRIVER_FUNCTIONS=(engine_packages engine_available engine_version engine_init
+                  engine_start engine_stop engine_is_running engine_backup
+                  engine_shell_cmd engine_conn_string)
+
+load_engine() {  # <engine>
+    local f
+    if ! printf '%s\n' "${ENGINES[@]}" | grep -qx -- "${1:-}"; then
+        lp_err "unknown engine '${1:-}' (engines: ${ENGINES[*]})"
+        return 2
+    fi
+    unset -f "${DRIVER_FUNCTIONS[@]}"
+    ENGINE=$1
+    # shellcheck source=postgresql.sh
+    . "$ADDON/engines/$1.sh" || return 1
+    for f in "${DRIVER_FUNCTIONS[@]}"; do
+        declare -F "$f" >/dev/null || { lp_err "engine driver $1 lacks $f"; return 1; }
+    done
+}
+
+use_instance() {  # <name>: load the instance and its driver
+    NAME=$1 DIR=$ROOT/$1 INI=$ROOT/$1/instance.ini
+    if ! lp_valid_name "$NAME" || [ ! -f "$INI" ]; then
+        lp_err "no database instance '$NAME' (see: lamppost db list)"
+        return 2
+    fi
+    PORT=$(ini_get "$INI" port)
+    load_engine "$(ini_get "$INI" engine)"
+}
+
+not_installed() {  # the current engine's packages are missing
+    local how=dnf
+    [ "$LAMPPOST_FAMILY" = deb ] && how=apt
+    lp_err "$ENGINE_LABEL is not installed. Install it with: sudo $how install $(engine_packages)"
+}
+
+state() {  # running, stopped or ready (file engines have no server)
+    if [ "$ENGINE_KIND" = file ]; then echo ready
+    elif engine_is_running >/dev/null; then echo running
+    else echo stopped; fi
+}
+
+names_or_all() {  # fills "names": the arguments, or every instance
+    local n
+    if [ $# -eq 0 ]; then
+        mapfile -t names < <(lp_instances)
+        return 0
+    fi
+    names=("$@")
+    for n in "${names[@]}"; do
+        lp_valid_name "$n" && [ -f "$ROOT/$n/instance.ini" ] && continue
+        lp_err "no database instance '$n' (see: lamppost db list)"
+        exit 2
+    done
+}
+
+# --- commands -------------------------------------------------------------------
+cmd_create() {
+    local name="" engine="" port="" autostart=no why version
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --engine) engine=${2:-}; shift 2 || usage ;;
+            --engine=*) engine=${1#*=}; shift ;;
+            --port) port=${2:-}; shift 2 || usage ;;
+            --port=*) port=${1#*=}; shift ;;
+            --autostart) autostart=yes; shift ;;
+            -*) lp_err "unknown option $1"; exit 2 ;;
+            *) [ -z "$name" ] || usage; name=$1; shift ;;
+        esac
+    done
+    [ -n "$name" ] && [ -n "$engine" ] || usage
+    if ! lp_valid_name "$name"; then
+        lp_err "invalid name '$name': 2-31 characters, a-z, 0-9 and '-', starting with a letter"
+        exit 2
+    fi
+    load_engine "$engine" || exit $?
+    engine_available || { not_installed; exit 3; }
+
+    lp_lock || exit 1
+    NAME=$name DIR=$ROOT/$name INI=$ROOT/$name/instance.ini
+    [ ! -e "$DIR" ] || { lp_err "an instance named '$name' already exists"; exit 1; }
+    if [ "$ENGINE_KIND" = file ]; then
+        port=""
+    elif [ -n "$port" ]; then
+        why=$(lp_port_usable "$port") || { lp_err "port $port cannot be used: $why"; exit 1; }
+    else
+        port=$(lp_next_port "$ENGINE_BASE_PORT") || { lp_err "no free port found from $ENGINE_BASE_PORT upwards"; exit 1; }
+    fi
+    PORT=$port
+    version=$(engine_version)
+
+    mkdir -p "$DIR"/{conf,data,logs,run,backups} || exit 1
+    {
+        echo "[instance]"
+        echo "engine = $ENGINE"
+        echo "kind = $ENGINE_KIND"
+        echo "port = $port"
+        echo "autostart = $autostart"
+        echo "created = $(date -Iseconds)"
+        echo "version = $version"
+    } > "$INI" || exit 1
+    echo "Creating $name ($ENGINE_LABEL $version${port:+, port $port})"
+    if ! engine_init; then
+        lp_err "initialisation failed; the incomplete instance was moved to $(lp_trash "$name")"
+        exit 1
+    fi
+    echo "Ready. Connection: $(engine_conn_string)"
+    [ "$ENGINE_KIND" = file ] || echo "Start it with: lamppost db start $name"
+}
+
+cmd_start() {
+    local rc=0 n names=()
+    names_or_all "$@"
+    for n in "${names[@]}"; do
+        use_instance "$n" || { rc=1; continue; }
+        if [ "$ENGINE_KIND" = file ]; then
+            echo "$n: $ENGINE_LABEL has no server - nothing to start"
+            continue
+        fi
+        if engine_is_running >/dev/null; then
+            echo "$n is already running"
+            continue
+        fi
+        engine_available || { not_installed; rc=3; continue; }
+        if lp_listening_ports | grep -qx "$PORT"; then
+            lp_err "$n: port $PORT is already in use by another program"
+            [ $rc -eq 3 ] || rc=1
+            continue
+        fi
+        echo "Starting $n ($ENGINE_LABEL, port $PORT)..."
+        engine_start || { lp_err "$n failed to start - see $DIR/logs/"; [ $rc -eq 3 ] || rc=1; }
+    done
+    return $rc
+}
+
+cmd_stop() {
+    local rc=0 n names=()
+    names_or_all "$@"
+    for n in "${names[@]}"; do
+        use_instance "$n" || { rc=1; continue; }
+        if [ "$ENGINE_KIND" = file ]; then
+            [ $# -gt 0 ] && echo "$n: $ENGINE_LABEL has no server - nothing to stop"
+            continue
+        fi
+        engine_is_running >/dev/null || continue
+        echo "Stopping $n..."
+        engine_stop || { lp_err "$n failed to stop"; rc=1; }
+    done
+    return $rc
+}
+
+cmd_status() {
+    local n names=() pid
+    names_or_all "$@"
+    for n in "${names[@]}"; do
+        use_instance "$n" || continue
+        pid=$(engine_is_running) || pid=""
+        echo "[$n]"
+        echo "engine = $ENGINE"
+        echo "kind = $ENGINE_KIND"
+        echo "port = $PORT"
+        echo "state = $(state)"
+        echo "pid = $pid"
+        echo "version = $(ini_get "$INI" version)"
+        echo "installed = $(engine_available && echo yes || echo no)"
+        echo "autostart = $(ini_true "$INI" autostart && echo yes || echo no)"
+        echo "last_backup = $(ini_get "$INI" last_backup)"
+        echo "conn = $(engine_conn_string)"
+        echo
+    done
+}
+
+cmd_list() {
+    local n names=()
+    mapfile -t names < <(lp_instances)
+    if [ ${#names[@]} -eq 0 ]; then
+        echo "No database instances. Create one with: lamppost db create <name> --engine postgresql"
+        return 0
+    fi
+    printf '%-20s %-11s %-6s %-8s %-9s %s\n' NAME ENGINE PORT STATE AUTOSTART "LAST BACKUP"
+    for n in "${names[@]}"; do
+        use_instance "$n" || continue
+        printf '%-20s %-11s %-6s %-8s %-9s %s\n' "$n" "$ENGINE" "${PORT:--}" "$(state)" \
+            "$(ini_true "$INI" autostart && echo yes || echo no)" "$(ini_get "$INI" last_backup | cut -c1-16 | tr T ' ')"
+    done
+}
+
+cmd_backup() {
+    [ $# -eq 1 ] || usage
+    use_instance "$1" || exit $?
+    engine_available || { not_installed; exit 3; }
+    local started=0 file rc=0
+    # a stopped server is started for the backup and stopped again afterwards
+    if [ "$ENGINE_KIND" != file ] && ! engine_is_running >/dev/null; then
+        echo "Starting $NAME for the backup..."
+        engine_start || { lp_err "$NAME failed to start - see $DIR/logs/"; exit 1; }
+        started=1
+    fi
+    mkdir -p "$DIR/backups"
+    if file=$(engine_backup "$DIR/backups/$NAME-$(date +%Y%m%d-%H%M%S)"); then
+        ini_set "$INI" last_backup "$(date -Iseconds)"
+        echo "Backup written: $file"
+    else
+        lp_err "backup of $NAME failed"
+        rc=1
+    fi
+    if [ $started -eq 1 ]; then
+        echo "Stopping $NAME again..."
+        engine_stop || rc=1
+    fi
+    return $rc
+}
+
+cmd_remove() {
+    [ $# -eq 1 ] || usage
+    use_instance "$1" || exit $?
+    lp_lock || exit 1
+    if [ "$ENGINE_KIND" != file ] && engine_is_running >/dev/null; then
+        echo "Stopping $NAME..."
+        engine_stop || { lp_err "$NAME failed to stop - nothing was moved"; exit 1; }
+    fi
+    local target
+    target=$(lp_trash "$NAME") || { lp_err "could not move $DIR to the trash"; exit 1; }
+    echo "Removed $NAME. Its data is kept in $target - delete that folder to free the space."
+}
+
+cmd_shell() {
+    [ $# -eq 1 ] || usage
+    use_instance "$1" || exit $?
+    engine_available || { not_installed; exit 3; }
+    if [ "$ENGINE_KIND" != file ] && ! engine_is_running >/dev/null; then
+        lp_err "$NAME is not running (start it with: lamppost db start $NAME)"
+        exit 1
+    fi
+    local CMD=()
+    engine_shell_cmd
+    exec "${CMD[@]}"
+}
+
+cmd=${1:-}
+shift || true
+case "$cmd" in
+    list)    [ $# -eq 0 ] || usage; cmd_list ;;
+    create)  cmd_create "$@" ;;
+    start)   cmd_start "$@"; exit $? ;;
+    stop)    cmd_stop "$@"; exit $? ;;
+    restart) cmd_stop "$@"; cmd_start "$@"; exit $? ;;
+    status)  [ $# -le 1 ] || usage; cmd_status "$@" ;;
+    backup)  cmd_backup "$@"; exit $? ;;
+    remove)  cmd_remove "$@" ;;
+    shell)   cmd_shell "$@" ;;
+    *)       usage ;;
+esac

@@ -5,6 +5,7 @@ VERSION := 1.0
 NAME    := lamppost
 TARBALL := $(NAME)-$(VERSION).tar.gz
 TOPDIR  := $(CURDIR)/rpmbuild
+ADDON_SCRIPTS := $(wildcard addons/*/bin/* addons/*/engines/*.sh)
 
 .PHONY: help install uninstall lint panel tarball rpm deb appimage dist clean
 
@@ -26,10 +27,10 @@ uninstall:
 	./uninstall.sh
 
 lint:
-	bash -n install.sh uninstall.sh src/lamppost src/distro.sh
+	bash -n install.sh uninstall.sh src/lamppost src/distro.sh src/addon-lib.sh $(ADDON_SCRIPTS)
 	cd panel && cargo build --release --quiet
 	python3 -m py_compile src/lamppost-ftpd src/mail-catcher
-	@command -v shellcheck >/dev/null && shellcheck -S warning install.sh uninstall.sh src/lamppost src/distro.sh || \
+	@command -v shellcheck >/dev/null && shellcheck -S warning -x install.sh uninstall.sh src/lamppost src/distro.sh src/addon-lib.sh $(ADDON_SCRIPTS) || \
 	        echo "shellcheck not installed - skipped"
 	@command -v php >/dev/null && php -l htdocs/index.php > /dev/null && \
 	        php -l htdocs/dashboard/index.php > /dev/null && echo "PHP syntax ok" || \

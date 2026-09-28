@@ -309,6 +309,7 @@ fi
 rm -rf "$PREFIX/panel" "$PREFIX/fonts"
 install -m 755 "$SRC/src/lamppost" "$PREFIX/lamppost"
 install -m 644 "$SRC/src/distro.sh" "$PREFIX/distro.sh"
+install -m 644 "$SRC/src/addon-lib.sh" "$PREFIX/addon-lib.sh"
 install -m 755 "$SRC/src/lamppost-ftpd" "$PREFIX/ftp/lamppost-ftpd"
 install -m 755 "$SRC/src/mail-catcher" "$PREFIX/mail/mail-catcher"
 sed "s|@PREFIX@|$PREFIX|g" "$SRC/src/mailtodisk" > "$PREFIX/mailtodisk/mailtodisk"
