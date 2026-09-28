@@ -1,0 +1,357 @@
+#!/bin/bash
+#
+# LAMPPost apps (the lamppost-node addon): Vite and other npm dev servers,
+# run as "lamppost app"
+#
+#   lamppost app list                           all apps in a table
+#   lamppost app add <name> --path <dir> [--port N] [--command "..."] [--autostart]
+#   lamppost app start|stop|restart [name...]   no name: every app
+#   lamppost app status [name]                  state as INI, for scripts
+#   lamppost app logs <name>                    follow its output (Ctrl+C ends)
+#   lamppost app remove <name>                  unregister; the project is not touched
+#   lamppost app node                           the Node.js and npm in use (INI)
+#
+# Each app is registered in /opt/lamppost/apps/<name>/ and runs as your user
+# on 127.0.0.1, from its own project folder.
+#
+# Exit codes: 0 ok, 1 failed, 2 usage, 3 Node.js is not installed.
+#
+# shellcheck source-path=SCRIPTDIR/../../../src
+set -uo pipefail
+umask 077
+
+# shellcheck disable=SC2034  # used by addon-lib.sh
+PROG="lamppost app"
+ADDON=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+PREFIX=$(cd -- "$ADDON/../.." && pwd)
+ROOT=$PREFIX/apps
+BASE_PORT=5173
+# $PORT is the app's port from instance.ini, set when it starts
+# shellcheck disable=SC2016  # expanded when the app starts, not here
+DEFAULT_COMMAND='npm run dev -- --host 127.0.0.1 --port $PORT --strictPort'
+
+# shellcheck source=distro.sh
+. "$PREFIX/distro.sh"
+# shellcheck source=addon-lib.sh
+. "$PREFIX/addon-lib.sh"
+
+usage() {
+    sed -n '3,15p' "$0" | sed 's/^# \{0,1\}//'
+    exit 2
+}
+
+package_tool() { if [ "$LAMPPOST_FAMILY" = deb ]; then echo apt; else echo dnf; fi; }
+
+use_app() {  # <name>: NAME, DIR, INI, PORT, APP_PATH, COMMAND
+    NAME=$1 DIR=$ROOT/$1 INI=$ROOT/$1/instance.ini
+    if ! lp_valid_name "$NAME" || [ ! -f "$INI" ]; then
+        lp_err "no app '$NAME' (see: lamppost app list)"
+        return 2
+    fi
+    PORT=$(ini_get "$INI" port)
+    APP_PATH=$(ini_get "$INI" path)
+    COMMAND=$(ini_get "$INI" command)
+    COMMAND=${COMMAND:-$DEFAULT_COMMAND}
+}
+
+names_or_all() {  # fills "names": the arguments, or every app
+    local n
+    if [ $# -eq 0 ]; then
+        mapfile -t names < <(lp_instances)
+        return 0
+    fi
+    names=("$@")
+    for n in "${names[@]}"; do
+        lp_valid_name "$n" && [ -f "$ROOT/$n/instance.ini" ] && continue
+        lp_err "no app '$n' (see: lamppost app list)"
+        exit 2
+    done
+}
+
+# --- Node.js ----------------------------------------------------------------------
+# Apps run with the distribution's Node.js (its folder goes first on PATH), so
+# the panel and a terminal start them the same way. "node = <path>" in an
+# app's instance.ini picks another one.
+app_node() {
+    local node
+    node=$(ini_get "${INI:-/nonexistent}" node)
+    echo "${node:-${NODE_BIN:-}}"
+}
+
+node_missing() {
+    lp_err "Node.js is not installed. Install it with: sudo $(package_tool) install nodejs npm"
+}
+
+version_ge() {  # <a> <b>: a >= b, both dotted
+    [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -n1)" = "$2" ]
+}
+
+# Does this Node version satisfy an engines range like Vite's own
+# "^20.19.0 || >=22.12.0"? Unknown kinds of clauses are not held against it.
+node_satisfies() {  # <node version> <range>
+    local have=$1 clause want major found=0
+    local IFS='|'
+    for clause in $2; do
+        clause=${clause// /}
+        [ -n "$clause" ] || continue
+        case "$clause" in
+            ^*) want=${clause#^}; major=${want%%.*}; found=1
+                [ "${have%%.*}" = "$major" ] && version_ge "$have" "$want" && return 0 ;;
+            ">="*) want=${clause#>=}; found=1
+                version_ge "$have" "$want" && return 0 ;;
+        esac
+    done
+    [ $found -eq 0 ]
+}
+
+# What the project's Vite needs from Node. Vite's own package.json says it
+# (engines.node) once node_modules exists; before that, the major version in
+# the project's package.json is looked up here.
+vite_check() {  # <node binary>: fails with a clear message when too old
+    local node=$1 have vite range
+    have=$("$node" --version 2>/dev/null | tr -d v)
+    vite=$("$node" -e '
+        const fs = require("fs"), dir = process.argv[1];
+        const read = (f) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return null; } };
+        const own = read(dir + "/node_modules/vite/package.json");
+        if (own) { console.log(own.version + " " + ((own.engines || {}).node || "")); process.exit(0); }
+        const pkg = read(dir + "/package.json") || {};
+        const want = (pkg.devDependencies || {}).vite || (pkg.dependencies || {}).vite || "";
+        console.log(want.replace(/^[^0-9]*/, ""));
+    ' "$APP_PATH" 2>/dev/null)
+    [ -n "$vite" ] || return 0   # not a Vite project
+    range=${vite#* }
+    vite=${vite%% *}
+    [ "$range" != "$vite" ] || case "${vite%%.*}" in
+        4) range="^14.18.0 || >=16.0.0" ;;
+        5) range="^18.0.0 || >=20.0.0" ;;
+        6) range="^18.0.0 || ^20.0.0 || >=22.0.0" ;;
+        *) range="^20.19.0 || >=22.12.0" ;;
+    esac
+    node_satisfies "$have" "$range" && return 0
+    lp_err "$NAME: Vite $vite needs Node.js $range, but $node is $have."
+    lp_err "Update Node.js, or set \"node = <path>\" in $INI to a newer one."
+    return 1
+}
+
+# --- running an app ---------------------------------------------------------------
+# The app runs under a bash that stays its parent: its command line carries
+# the app's folder (the same check lamppost uses for its modules), and it
+# leads the process group, so stopping ends npm, the shell and Vite alike.
+app_pid() {
+    local pid
+    pid=$(read_pid "$DIR/run/app.pid")
+    pid_is "$pid" "lamppost-app $DIR " && echo "$pid"
+}
+
+app_start() {
+    local node
+    if [ ! -d "$APP_PATH" ]; then
+        lp_err "$NAME: the project folder $APP_PATH does not exist"
+        return 1
+    fi
+    node=$(app_node)
+    [ -x "$node" ] || { node_missing; return 3; }
+    if [ -f "$APP_PATH/package.json" ] && [ ! -d "$APP_PATH/node_modules" ]; then
+        lp_err "$NAME: its packages are not installed yet. Run: cd $APP_PATH && npm install"
+        return 1
+    fi
+    vite_check "$node" || return 1
+    if lp_listening_ports | grep -qx "$PORT"; then
+        lp_err "$NAME: port $PORT is already in use by another program"
+        return 1
+    fi
+    mkdir -p "$DIR/logs" "$DIR/run"
+    printf '\n--- %s: %s\n' "$(date '+%F %T')" "$COMMAND" >> "$DIR/logs/app.log"
+    PORT=$PORT PATH="$(dirname "$node"):$PATH" setsid bash -c 'cd "$2" || exit 1; eval "$3"; exit $?' \
+        lamppost-app "$DIR" "$APP_PATH" "$COMMAND" </dev/null >>"$DIR/logs/app.log" 2>&1 &
+    local pid=$!
+    echo "$pid" > "$DIR/run/app.pid"
+    # ready means listening, not just started (npm and Vite take a moment)
+    for _ in $(seq 1 150); do   # 30 s
+        lp_listening_ports | grep -qx "$PORT" && return 0
+        kill -0 "$pid" 2>/dev/null || {
+            lp_err "$NAME exited during startup - see $DIR/logs/app.log:"
+            tail -n 5 "$DIR/logs/app.log" | sed 's/^/  /' >&2
+            rm -f "$DIR/run/app.pid"
+            return 1
+        }
+        sleep 0.2
+    done
+    lp_err "$NAME did not open port $PORT within 30 s - see $DIR/logs/app.log"
+    return 1
+}
+
+app_stop() {
+    local pid
+    pid=$(app_pid) || return 0
+    kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid"
+    for _ in $(seq 1 50); do   # 10 s
+        [ -d "/proc/$pid" ] || { rm -f "$DIR/run/app.pid"; return 0; }
+        sleep 0.2
+    done
+    kill -KILL -- "-$pid" 2>/dev/null
+    rm -f "$DIR/run/app.pid"
+}
+
+state() { if app_pid >/dev/null; then echo running; else echo stopped; fi; }
+
+# --- commands ---------------------------------------------------------------------
+cmd_add() {
+    local name="" path="" port="" command="" autostart=no why engine=npm
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --path) path=${2:-}; shift 2 || usage ;;
+            --path=*) path=${1#*=}; shift ;;
+            --port) port=${2:-}; shift 2 || usage ;;
+            --port=*) port=${1#*=}; shift ;;
+            --command) command=${2:-}; shift 2 || usage ;;
+            --command=*) command=${1#*=}; shift ;;
+            --autostart) autostart=yes; shift ;;
+            -*) lp_err "unknown option $1"; exit 2 ;;
+            *) [ -z "$name" ] || usage; name=$1; shift ;;
+        esac
+    done
+    [ -n "$name" ] && [ -n "$path" ] || usage
+    if ! lp_valid_name "$name"; then
+        lp_err "invalid name '$name': 2-31 characters, a-z, 0-9 and '-', starting with a letter"
+        exit 2
+    fi
+    [ -d "$path" ] || { lp_err "$path is not a folder"; exit 1; }
+    path=$(cd -- "$path" && pwd)
+    if [ -z "$command" ] && [ ! -f "$path/package.json" ]; then
+        lp_err "$path has no package.json - not an npm project (or give --command)"
+        exit 1
+    fi
+    grep -q '"vite"' "$path/package.json" 2>/dev/null && engine=vite
+
+    lp_lock || exit 1
+    [ ! -e "$ROOT/$name" ] || { lp_err "an app named '$name' already exists"; exit 1; }
+    if [ -n "$port" ]; then
+        why=$(lp_port_usable "$port") || { lp_err "port $port cannot be used: $why"; exit 1; }
+    else
+        port=$(lp_next_port "$BASE_PORT") || { lp_err "no free port found from $BASE_PORT upwards"; exit 1; }
+    fi
+    mkdir -p "$ROOT/$name/logs" "$ROOT/$name/run" || exit 1
+    {
+        echo "[instance]"
+        echo "engine = $engine"
+        echo "kind = process"
+        echo "path = $path"
+        echo "port = $port"
+        echo "command = ${command:-$DEFAULT_COMMAND}"
+        echo "autostart = $autostart"
+        echo "created = $(date -Iseconds)"
+    } > "$ROOT/$name/instance.ini" || exit 1
+    echo "Added $name: $path on http://127.0.0.1:$port/"
+    [ -d "$path/node_modules" ] || [ ! -f "$path/package.json" ] ||
+        echo "Install its packages before the first start: cd $path && npm install"
+}
+
+cmd_start() {
+    local rc=0 n names=() code
+    names_or_all "$@"
+    for n in "${names[@]}"; do
+        use_app "$n" || { rc=1; continue; }
+        if app_pid >/dev/null; then
+            echo "$n is already running"
+            continue
+        fi
+        echo "Starting $n (port $PORT)..."
+        app_start
+        code=$?
+        if [ $code -eq 3 ]; then rc=3; elif [ $code -ne 0 ] && [ $rc -ne 3 ]; then rc=1; fi
+        [ $code -eq 0 ] && echo "$n: http://127.0.0.1:$PORT/"
+    done
+    return $rc
+}
+
+cmd_stop() {
+    local rc=0 n names=()
+    names_or_all "$@"
+    for n in "${names[@]}"; do
+        use_app "$n" || { rc=1; continue; }
+        app_pid >/dev/null || continue
+        echo "Stopping $n..."
+        app_stop || { lp_err "$n failed to stop"; rc=1; }
+    done
+    return $rc
+}
+
+cmd_status() {
+    local n names=()
+    names_or_all "$@"
+    for n in "${names[@]}"; do
+        use_app "$n" || continue
+        echo "[$n]"
+        echo "engine = $(ini_get "$INI" engine)"
+        echo "path = $APP_PATH"
+        echo "port = $PORT"
+        echo "state = $(state)"
+        echo "pid = $(app_pid)"
+        echo "autostart = $(ini_true "$INI" autostart && echo yes || echo no)"
+        echo "url = http://127.0.0.1:$PORT/"
+        echo
+    done
+}
+
+cmd_list() {
+    local n names=()
+    mapfile -t names < <(lp_instances)
+    if [ ${#names[@]} -eq 0 ]; then
+        echo "No apps. Add one with: lamppost app add <name> --path <project folder>"
+        return 0
+    fi
+    printf '%-20s %-6s %-8s %-9s %s\n' NAME PORT STATE AUTOSTART PATH
+    for n in "${names[@]}"; do
+        use_app "$n" || continue
+        printf '%-20s %-6s %-8s %-9s %s\n' "$n" "$PORT" "$(state)" \
+            "$(ini_true "$INI" autostart && echo yes || echo no)" "$APP_PATH"
+    done
+}
+
+cmd_logs() {
+    [ $# -eq 1 ] || usage
+    use_app "$1" || exit $?
+    [ -f "$DIR/logs/app.log" ] || { echo "$NAME has not written any output yet"; exit 0; }
+    exec tail -n 100 -F "$DIR/logs/app.log"
+}
+
+cmd_remove() {
+    [ $# -eq 1 ] || usage
+    use_app "$1" || exit $?
+    lp_lock || exit 1
+    if app_pid >/dev/null; then
+        echo "Stopping $NAME..."
+        app_stop || { lp_err "$NAME failed to stop - nothing was changed"; exit 1; }
+    fi
+    local target
+    target=$(lp_trash "$NAME") || { lp_err "could not move $DIR to the trash"; exit 1; }
+    echo "Removed $NAME. The project folder $APP_PATH was not touched; its settings and logs are in $target."
+}
+
+cmd_node() {
+    local node=${NODE_BIN:-} npm=${NPM_BIN:-}
+    echo "[node]"
+    echo "path = $node"
+    echo "version = $([ -x "$node" ] && "$node" --version 2>/dev/null | tr -d v)"
+    echo "npm = $npm"
+    echo "npm_version = $([ -x "$npm" ] && "$npm" --version 2>/dev/null)"
+    echo "install = sudo $(package_tool) install nodejs npm"
+    echo "next_port = $(lp_next_port "$BASE_PORT")"
+}
+
+cmd=${1:-}
+shift || true
+case "$cmd" in
+    list)    [ $# -eq 0 ] || usage; cmd_list ;;
+    add)     cmd_add "$@" ;;
+    start)   cmd_start "$@"; exit $? ;;
+    stop)    cmd_stop "$@"; exit $? ;;
+    restart) cmd_stop "$@"; cmd_start "$@"; exit $? ;;
+    status)  [ $# -le 1 ] || usage; cmd_status "$@" ;;
+    logs)    cmd_logs "$@" ;;
+    remove)  cmd_remove "$@" ;;
+    node)    [ $# -eq 0 ] || usage; cmd_node ;;
+    *)       usage ;;
+esac

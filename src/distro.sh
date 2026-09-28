@@ -55,6 +55,10 @@ done
 
 SQLITE_BIN=$(first_file /usr/bin/sqlite3 || true)
 
+# Node.js and npm (lamppost-node): the distribution's, not a version manager's
+NODE_BIN=$(first_file /usr/bin/node /usr/bin/nodejs || true)
+NPM_BIN=$(first_file /usr/bin/npm || true)
+
 JAVA_BIN=$(first_file /usr/bin/java || true)
 PYTHON_BIN=$(first_file /usr/bin/python3 || true)
 
@@ -70,4 +74,4 @@ fi
 export LAMPPOST_FAMILY APACHE_BIN APACHE_MODDIR PHPFPM_BIN PHP_BIN MARIADBD_BIN \
        MARIADB_INSTALL_DB MARIADB_CLIENT PMA_DIR PMA_CONF TOMCAT_HOME TOMCAT_CONF \
        TOMCAT_WEBAPPS JAVA_BIN PYTHON_BIN WEB_GROUP PG_BINDIR \
-       SQLITE_BIN MARIADB_DUMP
+       SQLITE_BIN MARIADB_DUMP NODE_BIN NPM_BIN

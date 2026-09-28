@@ -892,18 +892,25 @@ impl App {
     /// installed but cannot be used. Nothing at all without addons.
     pub(super) fn addon_bar(&mut self, ui: &mut egui::Ui) {
         let p = self.palette;
-        let notices: Vec<String> = [&self.db.addon].iter().filter_map(|a| a.notice()).collect();
-        let ready = self.db.addon == Addon::Ready;
-        if !ready && self.tab != super::Tab::Modules {
+        let notices: Vec<String> = [&self.db.addon, &self.apps.addon].iter().filter_map(|a| a.notice()).collect();
+        let (db, apps) = (self.db.addon == Addon::Ready, self.apps.addon == Addon::Ready);
+        if (self.tab == super::Tab::Databases && !db) || (self.tab == super::Tab::Apps && !apps) {
             self.tab = super::Tab::Modules;
         }
-        if !ready && notices.is_empty() {
+        if !db && !apps && notices.is_empty() {
             return;
         }
         ui.horizontal(|ui| {
-            if ready {
+            if db || apps {
                 let databases = format!("Databases  {}", self.db.instances.len());
-                let options = [(super::Tab::Modules, "Modules"), (super::Tab::Databases, databases.as_str())];
+                let apps_label = format!("Apps  {}", self.apps.apps.len());
+                let mut options = vec![(super::Tab::Modules, "Modules")];
+                if db {
+                    options.push((super::Tab::Databases, databases.as_str()));
+                }
+                if apps {
+                    options.push((super::Tab::Apps, apps_label.as_str()));
+                }
                 segmented(ui, &p, &mut self.tab, &options, true);
             }
             for notice in &notices {

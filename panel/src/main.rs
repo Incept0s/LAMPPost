@@ -10,6 +10,7 @@
 //! process needs no graphics at all.
 mod addons;
 mod app;
+mod apps;
 mod cli;
 mod databases;
 mod ini;
