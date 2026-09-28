@@ -32,6 +32,7 @@ PHP_BIN=$(first_file /usr/bin/php || true)
 MARIADBD_BIN=$(first_file /usr/bin/mariadbd /usr/sbin/mariadbd /usr/sbin/mysqld || true)
 MARIADB_INSTALL_DB=$(first_file /usr/bin/mariadb-install-db /usr/bin/mysql_install_db || true)
 MARIADB_CLIENT=$(first_file /usr/bin/mariadb /usr/bin/mysql || true)
+MARIADB_DUMP=$(first_file /usr/bin/mariadb-dump /usr/bin/mysqldump || true)
 
 # phpMyAdmin (Fedora spells it with capitals, Debian does not)
 PMA_DIR=$(first_dir /usr/share/phpMyAdmin /usr/share/phpmyadmin || true)
@@ -69,4 +70,4 @@ fi
 export LAMPPOST_FAMILY APACHE_BIN APACHE_MODDIR PHPFPM_BIN PHP_BIN MARIADBD_BIN \
        MARIADB_INSTALL_DB MARIADB_CLIENT PMA_DIR PMA_CONF TOMCAT_HOME TOMCAT_CONF \
        TOMCAT_WEBAPPS JAVA_BIN PYTHON_BIN WEB_GROUP PG_BINDIR \
-       SQLITE_BIN
+       SQLITE_BIN MARIADB_DUMP

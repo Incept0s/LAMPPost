@@ -21,3 +21,8 @@ $cfg['TempDir'] = '@PREFIX@/tmp/phpmyadmin';
 $cfg['UploadDir'] = '';
 $cfg['SaveDir'] = '';
 $cfg['VersionCheck'] = false;
+
+/* lamppost-db: server entries for its MariaDB instances (added by lamppost db) */
+if (is_readable(__DIR__ . '/lamppost-db-servers.inc.php')) {
+    include __DIR__ . '/lamppost-db-servers.inc.php';
+}

@@ -59,6 +59,13 @@ pub const ENGINES: &[Engine] = &[
         log: "logs/postgresql.log",
     },
     Engine { key: "sqlite", label: "SQLite", pidfile: "", cmdline: "", log: "" },
+    Engine {
+        key: "mariadb",
+        label: "MariaDB",
+        pidfile: "run/mariadbd.pid",
+        cmdline: "conf/my.cnf",
+        log: "logs/mariadb.log",
+    },
 ];
 
 pub fn engine(key: &str) -> Option<&'static Engine> {
@@ -83,6 +90,7 @@ pub fn conn_string(engine: &str, name: &str, port: Option<u16>) -> String {
     let port = port.map(|p| p.to_string()).unwrap_or_default();
     match engine {
         "postgresql" => format!("postgresql://postgres@127.0.0.1:{port}/postgres"),
+        "mariadb" => format!("mysql://root@127.0.0.1:{port}/"),
         "sqlite" => root().join(name).join("data").join(format!("{name}.sqlite")).display().to_string(),
         _ => format!("127.0.0.1:{port}"),
     }
