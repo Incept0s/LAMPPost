@@ -20,6 +20,9 @@
 ENGINE_LABEL=PostgreSQL
 ENGINE_KIND=native
 ENGINE_BASE_PORT=5432
+ENGINE_ADMIN="adminer"
+ENGINE_PHP_EXT="pgsql"
+if [ "$LAMPPOST_FAMILY" = deb ]; then ENGINE_PHP_PACKAGE="php-pgsql"; else ENGINE_PHP_PACKAGE="php-pgsql"; fi
 PG_SUPERUSER=postgres
 
 engine_packages() {

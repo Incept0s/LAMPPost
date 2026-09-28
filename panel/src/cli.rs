@@ -37,6 +37,20 @@ pub fn run(action: &'static str, keys: Vec<String>, reply: impl FnOnce(Done) + S
     });
 }
 
+/// Any "lamppost" command in the background, e.g. ["db", "backup", "shop"].
+/// The reply gets the exit code and stdout followed by stderr.
+pub fn run_lamppost(args: Vec<String>, reply: impl FnOnce(i32, String) + Send + 'static) {
+    std::thread::spawn(move || {
+        match Command::new(path("lamppost")).args(&args).stdin(Stdio::null()).output() {
+            Ok(out) => reply(
+                out.status.code().unwrap_or(-1),
+                String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr),
+            ),
+            Err(e) => reply(-1, format!("could not run {}: {e}", path("lamppost").display())),
+        }
+    });
+}
+
 pub fn detached(program: &str, args: &[&str]) -> bool {
     Command::new(program)
         .args(args)
@@ -75,6 +89,37 @@ pub fn open_terminal(dir: &std::path::Path) -> bool {
     for (program, args) in candidates {
         if which(program).is_some() {
             let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            if detached(program, &args) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// A terminal window running a command, e.g. "lamppost db shell shop". If
+/// the command fails, the window stays open until Enter so its message can
+/// be read.
+pub fn open_terminal_running(command: &[String]) -> bool {
+    let mut script = vec![
+        "bash".to_string(),
+        "-c".to_string(),
+        r#""$@" || { echo; read -r -p "Press Enter to close this window. " _; }"#.to_string(),
+        "lamppost".to_string(),
+    ];
+    script.extend(command.iter().cloned());
+    let candidates: [(&str, &[&str]); 6] = [
+        ("ptyxis", &["--new-window", "--"]),
+        ("kgx", &["--"]),
+        ("gnome-terminal", &["--"]),
+        ("konsole", &["-e"]),
+        ("xfce4-terminal", &["-x"]),
+        ("xterm", &["-e"]),
+    ];
+    for (program, lead) in candidates {
+        if which(program).is_some() {
+            let mut args: Vec<&str> = lead.to_vec();
+            args.extend(script.iter().map(String::as_str));
             if detached(program, &args) {
                 return true;
             }

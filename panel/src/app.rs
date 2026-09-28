@@ -1,4 +1,6 @@
 //! The control panel window: module list, log, dialogs and the tray.
+mod db;
+
 use crate::modules::{self, Admin, Module};
 use crate::settings::{self, Look, Scheme, Settings};
 use crate::theme::{self, Palette};
@@ -23,6 +25,10 @@ pub enum Msg {
     Checked(Result<Vec<(String, String)>, String>),
     Installed(i32, String),
     SchemeChanged,
+    /// a "lamppost db ..." run finished: its arguments, exit code, output
+    Db { args: Vec<String>, code: i32, output: String },
+    /// disk space of each database instance, from the background thread
+    DbSizes(std::collections::HashMap<String, u64>),
 }
 
 struct LogLine {
@@ -41,6 +47,16 @@ enum Dialog {
     Services,
     About,
     Install,
+    NewDatabase,
+    TrashDatabase,
+}
+
+/// What the window shows above the log. The tabs only appear when an addon
+/// is installed; without addons the window is exactly the module list.
+#[derive(PartialEq, Eq, Clone, Copy)]
+enum Tab {
+    Modules,
+    Databases,
 }
 
 /// The "install missing packages" window.
@@ -90,6 +106,8 @@ pub struct App {
     fast_until: Instant,
     quitting: bool,
     size: [f32; 2],
+    tab: Tab,
+    db: db::DbState,
 }
 
 const SIDEBAR: f32 = 132.0;
@@ -141,6 +159,8 @@ impl App {
             fast_until: Instant::now(),
             quitting: false,
             size: [940.0, 660.0],
+            tab: Tab::Modules,
+            db: db::DbState::new(),
         };
         app.startup_log();
         app
@@ -373,6 +393,8 @@ impl App {
                         self.apply_theme(ctx);
                     }
                 }
+                Msg::Db { args, code, output } => self.db_finished(args, code, output),
+                Msg::DbSizes(sizes) => self.db_sizes(sizes),
             }
         }
     }
@@ -713,6 +735,7 @@ impl eframe::App for App {
 
         if Instant::now() >= self.next_refresh {
             self.refresh_modules();
+            self.refresh_databases();
             let interval = if Instant::now() < self.fast_until { 300 } else { 1500 };
             self.next_refresh = Instant::now() + Duration::from_millis(interval);
         }
@@ -933,6 +956,10 @@ impl App {
         let look = self.look;
         ui.spacing_mut().item_spacing = Vec2::new(10.0, 10.0);
 
+        self.addon_bar(ui);
+        if self.tab == Tab::Databases {
+            self.databases_tab(ui);
+        } else {
         // modules and sidebar
         ui.horizontal_top(|ui| {
             let width = (ui.available_width() - SIDEBAR - 10.0).max(400.0);
@@ -954,6 +981,7 @@ impl App {
                 |ui| self.sidebar(ui),
             );
         });
+        }
 
         // log
         card(ui, &p, look, |ui| {
@@ -1227,6 +1255,8 @@ impl App {
             Dialog::Services => self.services_dialog(ctx),
             Dialog::About => self.about_dialog(ctx),
             Dialog::Install => self.install_dialog(ctx),
+            Dialog::NewDatabase => self.new_database_dialog(ctx),
+            Dialog::TrashDatabase => self.trash_database_dialog(ctx),
         }
     }
 

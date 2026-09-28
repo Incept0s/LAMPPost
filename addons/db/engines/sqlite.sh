@@ -10,6 +10,9 @@
 ENGINE_LABEL=SQLite
 ENGINE_KIND="file"
 ENGINE_BASE_PORT=""
+ENGINE_ADMIN="adminer"
+ENGINE_PHP_EXT="sqlite3"
+if [ "$LAMPPOST_FAMILY" = deb ]; then ENGINE_PHP_PACKAGE="php-sqlite3"; else ENGINE_PHP_PACKAGE="php-pdo"; fi
 
 engine_packages() {
     if [ "$LAMPPOST_FAMILY" = deb ]; then echo "sqlite3"; else echo "sqlite"; fi

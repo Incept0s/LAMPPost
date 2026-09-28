@@ -8,8 +8,10 @@
 //! hide itself, so "close to the tray" has to mean "really close the window
 //! and leave the tray running" - which is also much lighter, because the tray
 //! process needs no graphics at all.
+mod addons;
 mod app;
 mod cli;
+mod databases;
 mod ini;
 mod modules;
 mod packages;

@@ -13,8 +13,15 @@ pub struct Ini {
 
 impl Ini {
     pub fn load(path: &Path) -> Ini {
+        match std::fs::read_to_string(path) {
+            Ok(text) => Ini::parse(&text),
+            Err(_) => Ini::default(),
+        }
+    }
+
+    /// INI text, for example the output of "lamppost db status".
+    pub fn parse(text: &str) -> Ini {
         let mut ini = Ini::default();
-        let Ok(text) = std::fs::read_to_string(path) else { return ini };
         let mut section = String::from("Common");
         for line in text.lines() {
             let line = line.trim();
@@ -28,6 +35,10 @@ impl Ini {
             }
         }
         ini
+    }
+
+    pub fn has_section(&self, section: &str) -> bool {
+        self.sections.contains_key(section)
     }
 
     pub fn get(&self, section: &str, key: &str) -> Option<&str> {

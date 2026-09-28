@@ -9,6 +9,8 @@
 #   lamppost db backup <name>                   into the instance's backups/
 #   lamppost db remove <name>                   stop, then move to .trash/
 #   lamppost db shell <name>                    the engine's command-line client
+#   lamppost db admin <name>                    print the web admin address
+#   lamppost db engines                         engines, versions, next ports (INI)
 #
 # Engines: postgresql, sqlite
 # Each instance is one folder in /opt/lamppost/databases/<name>/, runs as your
@@ -33,13 +35,15 @@ ENGINES=(postgresql sqlite)
 . "$PREFIX/addon-lib.sh"
 
 usage() {
-    sed -n '3,15p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '3,17p' "$0" | sed 's/^# \{0,1\}//'
     exit 2
 }
 
 # --- engine drivers -------------------------------------------------------------
-# engines/<engine>.sh sets ENGINE_LABEL, ENGINE_KIND (native|file|container)
-# and ENGINE_BASE_PORT, and defines the functions below. They work on the
+# engines/<engine>.sh sets ENGINE_LABEL, ENGINE_KIND (native|file|container),
+# ENGINE_BASE_PORT, ENGINE_ADMIN (adminer, or empty for none) with the PHP
+# extension Adminer needs (ENGINE_PHP_EXT, ENGINE_PHP_PACKAGE), and defines
+# the functions below. They work on the
 # instance loaded by use_instance: NAME, DIR, INI, PORT.
 DRIVER_FUNCTIONS=(engine_packages engine_available engine_version engine_init
                   engine_start engine_stop engine_is_running engine_backup
@@ -52,7 +56,7 @@ load_engine() {  # <engine>
         return 2
     fi
     unset -f "${DRIVER_FUNCTIONS[@]}"
-    ENGINE=$1
+    ENGINE=$1 ENGINE_ADMIN="" ENGINE_PHP_EXT="" ENGINE_PHP_PACKAGE=""
     # shellcheck source=postgresql.sh
     . "$ADDON/engines/$1.sh" || return 1
     for f in "${DRIVER_FUNCTIONS[@]}"; do
@@ -70,10 +74,10 @@ use_instance() {  # <name>: load the instance and its driver
     load_engine "$(ini_get "$INI" engine)"
 }
 
+package_tool() { if [ "$LAMPPOST_FAMILY" = deb ]; then echo apt; else echo dnf; fi; }
+
 not_installed() {  # the current engine's packages are missing
-    local how=dnf
-    [ "$LAMPPOST_FAMILY" = deb ] && how=apt
-    lp_err "$ENGINE_LABEL is not installed. Install it with: sudo $how install $(engine_packages)"
+    lp_err "$ENGINE_LABEL is not installed. Install it with: sudo $(package_tool) install $(engine_packages)"
 }
 
 state() {  # running, stopped or ready (file engines have no server)
@@ -284,6 +288,70 @@ cmd_shell() {
     exec "${CMD[@]}"
 }
 
+cmd_engines() {
+    local e
+    for e in "${ENGINES[@]}"; do
+        load_engine "$e" || continue
+        echo "[$e]"
+        echo "label = $ENGINE_LABEL"
+        echo "kind = $ENGINE_KIND"
+        if engine_available; then
+            echo "installed = yes"
+            echo "version = $(engine_version)"
+        else
+            echo "installed = no"
+            echo "version = "
+        fi
+        echo "install = sudo $(package_tool) install $(engine_packages)"
+        if [ "$ENGINE_KIND" = file ]; then
+            echo "next_port = "
+        else
+            echo "next_port = $(lp_next_port "$ENGINE_BASE_PORT")"
+        fi
+        echo
+    done
+}
+
+# Adminer runs in LAMPPost's Apache. htdocs/adminer/index.php is LAMPPost's
+# own small page that loads Adminer and logs in to an instance by name.
+admin_adminer() {
+    local shim=$PREFIX/htdocs/adminer/index.php
+    if ! pid_is "$(read_pid "$PREFIX/apache/logs/httpd.pid")" "$PREFIX/apache/conf/httpd.conf"; then
+        lp_err "Adminer runs in LAMPPost's Apache, which is not running (start it with: lamppost start apache)"
+        exit 1
+    fi
+    if ! "${PHP_BIN:-php}" -m 2>/dev/null | grep -qix -- "$ENGINE_PHP_EXT"; then
+        lp_err "PHP has no $ENGINE_LABEL support yet. Install it with: sudo $(package_tool) install $ENGINE_PHP_PACKAGE, then restart Apache"
+        exit 3
+    fi
+    if [ ! -f "$PREFIX/htdocs/adminer/adminer.php" ] && [ ! -f /usr/share/adminer/adminer.php ]; then
+        if [ "$LAMPPOST_FAMILY" = deb ]; then
+            lp_err "Adminer is not installed. Install it with: sudo apt install adminer"
+        else
+            lp_err "Adminer is not packaged for this distribution. Download adminer.php from" \
+                   "https://www.adminer.org/ and save it as $PREFIX/htdocs/adminer/adminer.php"
+        fi
+        exit 3
+    fi
+    if [ -f "$shim" ] && ! grep -q "lamppost-db adminer shim" "$shim"; then
+        lp_err "$shim is not LAMPPost's; move it elsewhere so LAMPPost can put its Adminer page there"
+        exit 1
+    fi
+    if ! cmp -s "$ADDON/adminer/index.php" "$shim"; then
+        mkdir -p "$PREFIX/htdocs/adminer" && install -m 644 "$ADDON/adminer/index.php" "$shim" || exit 1
+    fi
+    echo "http://localhost/adminer/?lamppost=$NAME"
+}
+
+cmd_admin() {
+    [ $# -eq 1 ] || usage
+    use_instance "$1" || exit $?
+    case "$ENGINE_ADMIN" in
+        adminer) admin_adminer ;;
+        *) lp_err "$ENGINE_LABEL has no web admin; use: lamppost db shell $NAME"; exit 1 ;;
+    esac
+}
+
 cmd=${1:-}
 shift || true
 case "$cmd" in
@@ -296,5 +364,7 @@ case "$cmd" in
     backup)  cmd_backup "$@"; exit $? ;;
     remove)  cmd_remove "$@" ;;
     shell)   cmd_shell "$@" ;;
+    admin)   cmd_admin "$@" ;;
+    engines) [ $# -eq 0 ] || usage; cmd_engines ;;
     *)       usage ;;
 esac

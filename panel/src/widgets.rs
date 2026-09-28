@@ -245,3 +245,51 @@ pub fn segmented<T: PartialEq + Copy>(
     }
     changed
 }
+
+/// On/off switch in the modern look, a plain checkbox in the classic one.
+/// Returns the response; `on` has already flipped when it was clicked.
+pub fn switch(ui: &mut egui::Ui, p: &Palette, look: Look, on: &mut bool) -> egui::Response {
+    if look == Look::Classic {
+        return ui.checkbox(on, "");
+    }
+    let (rect, mut response) = ui.allocate_exact_size(Vec2::new(34.0, 20.0), Sense::click());
+    if response.clicked() {
+        *on = !*on;
+        response.mark_changed();
+    }
+    let t = ui.ctx().animate_bool_responsive(response.id, *on);
+    let off = if response.hovered() { p.faint } else { p.border };
+    let fill = egui::Color32::from_rgb(
+        egui::lerp(off.r() as f32..=p.accent_btn.r() as f32, t) as u8,
+        egui::lerp(off.g() as f32..=p.accent_btn.g() as f32, t) as u8,
+        egui::lerp(off.b() as f32..=p.accent_btn.b() as f32, t) as u8,
+    );
+    let radius = rect.height() / 2.0;
+    ui.painter().rect_filled(rect, CornerRadius::same(radius as u8), fill);
+    let x = egui::lerp(rect.left() + radius..=rect.right() - radius, t);
+    ui.painter().circle_filled(egui::pos2(x, rect.center().y), radius - 3.0, Color32::WHITE);
+    response
+}
+
+/// A small figure with a caption, for the rows of numbers above a table.
+pub fn tile(ui: &mut egui::Ui, p: &Palette, look: Look, width: f32, caption: &str, value: &str, alert: bool) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 62.0), Sense::hover());
+    let radius = if look == Look::Classic { 3 } else { 14 };
+    let (fill, stroke) = if alert { (p.red_soft, p.red_soft) } else { (p.card, p.border) };
+    ui.painter().rect(rect, CornerRadius::same(radius), fill, Stroke::new(1.0, stroke), egui::StrokeKind::Inside);
+    let left = rect.left() + 16.0;
+    ui.painter().text(
+        egui::pos2(left, rect.top() + 12.0),
+        egui::Align2::LEFT_TOP,
+        caption,
+        FontId::new(11.0, semibold()),
+        if alert { p.red } else { p.muted },
+    );
+    ui.painter().text(
+        egui::pos2(left, rect.bottom() - 10.0),
+        egui::Align2::LEFT_BOTTOM,
+        value,
+        FontId::new(20.0, crate::theme::bold()),
+        if alert { p.red } else { p.text },
+    );
+}
