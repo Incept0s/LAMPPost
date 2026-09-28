@@ -1921,17 +1921,20 @@ impl App {
 
             section(ui, &p, "COMMAND LINE");
             ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                ui.add_space(10.0);
-                ui.label(
-                    RichText::new(format!(
-                        "{} start|stop|restart|status|missing|install",
-                        settings::path("lamppost").display()
-                    ))
-                    .font(mono.clone())
-                    .color(p.text),
-                );
-            });
+            let lamppost = settings::path("lamppost").display().to_string();
+            let mut lines = vec![format!("{lamppost} start|stop|restart|status|missing|install")];
+            if app.db.addon == crate::addons::Addon::Ready {
+                lines.push(format!("{lamppost} db list|create|start|stop|backup|remove|shell"));
+            }
+            if app.apps.addon == crate::addons::Addon::Ready {
+                lines.push(format!("{lamppost} app list|add|start|stop|logs|remove"));
+            }
+            for line in lines {
+                ui.horizontal(|ui| {
+                    ui.add_space(10.0);
+                    ui.label(RichText::new(line).font(mono.clone()).color(p.text));
+                });
+            }
 
             section(ui, &p, "LICENCE");
             ui.add_space(8.0);

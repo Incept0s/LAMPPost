@@ -3,7 +3,7 @@
 %global debug_package %{nil}
 
 Name:           lamppost
-Version:        1.0
+Version:        2.0
 Release:        1%{?dist}
 Summary:        An XAMPP-style local web stack built on Fedora's own packages
 
@@ -56,6 +56,38 @@ runs as your own user, so starting and stopping never needs a password.
 This package installs the program files. Run "lamppost-setup" once as your
 normal user to create your personal instance in /opt/lamppost.
 
+%package db
+Summary:        Database instances for LAMPPost: PostgreSQL, SQLite, MariaDB, MySQL, MongoDB
+BuildArch:      noarch
+Requires:       lamppost >= %{version}
+Requires:       postgresql-server
+Requires:       postgresql
+Requires:       sqlite
+Recommends:     mariadb-server
+# MySQL and MongoDB run in rootless Podman containers (no Fedora package)
+Recommends:     podman
+# Adminer (the Admin button for PostgreSQL) needs PHP's PostgreSQL support
+Recommends:     php-pgsql
+
+%description db
+Adds a Databases tab and "lamppost db" to LAMPPost: as many database
+instances as you like, each in its own folder with its own port. PostgreSQL,
+SQLite and extra MariaDB servers run from Fedora's packages as your user;
+MySQL and MongoDB, which Fedora does not package, run their official images
+in rootless Podman. Everything listens on 127.0.0.1 only.
+
+%package node
+Summary:        Vite and npm dev servers for LAMPPost
+BuildArch:      noarch
+Requires:       lamppost >= %{version}
+Requires:       nodejs
+Requires:       npm
+
+%description node
+Adds an Apps tab and "lamppost app" to LAMPPost: register Vite (React, Vue,
+...) and other npm projects, and start, stop and watch their dev servers
+next to the rest of the stack, with Fedora's Node.js.
+
 %prep
 %autosetup -n %{name}-%{version}
 
@@ -77,6 +109,9 @@ install -Dpm0755 packaging/lamppost-setup %{buildroot}%{_bindir}/lamppost-setup
 install -Dpm0644 packaging/50-lamppost.conf %{buildroot}%{_sysconfdir}/sysctl.d/50-lamppost.conf
 install -Dpm0644 assets/lamppost.svg \
       %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/%{appname}.svg
+# the addons (subpackages); /opt/lamppost/addons/<addon> links here
+install -d %{buildroot}%{_datadir}/%{appname}/addons
+cp -a addons/db addons/node %{buildroot}%{_datadir}/%{appname}/addons/
 
 %post
 # ports from 21 upwards for normal programs (see the file for details)
@@ -96,14 +131,55 @@ if [ $1 -eq 0 ]; then
     sysctl -q -w net.ipv4.ip_unprivileged_port_start=1024 >/dev/null 2>&1 || :
 fi
 
+# /opt/lamppost belongs to the user who ran lamppost-setup. If it is there
+# already, link the addon in (otherwise lamppost-setup does it later).
+%define link_addon() \
+if [ -d /opt/lamppost ] && [ ! -e /opt/lamppost/addons/%1 ]; then \
+    install -d -o "$(stat -c %%u /opt/lamppost)" -g "$(stat -c %%g /opt/lamppost)" /opt/lamppost/addons \
+    ln -s %{_datadir}/%{appname}/addons/%1 /opt/lamppost/addons/%1 \
+    chown -h "$(stat -c %%u /opt/lamppost)":"$(stat -c %%g /opt/lamppost)" /opt/lamppost/addons/%1 \
+fi \
+%{nil}
+
+%define unlink_addon() \
+if [ $1 -eq 0 ] && [ -L /opt/lamppost/addons/%1 ]; then \
+    rm -f /opt/lamppost/addons/%1 \
+fi \
+%{nil}
+
+%post db
+%link_addon db
+
+%postun db
+%unlink_addon db
+
+%post node
+%link_addon node
+
+%postun node
+%unlink_addon node
+
 %files
 %license LICENSE THIRD-PARTY-LICENSES.txt
 %doc README.md THIRD-PARTY.md
 %{_datadir}/%{appname}/
+%exclude %{_datadir}/%{appname}/addons
 %{_bindir}/lamppost-setup
 %config(noreplace) %{_sysconfdir}/sysctl.d/50-lamppost.conf
 %{_datadir}/icons/hicolor/scalable/apps/%{appname}.svg
 
+%files db
+%dir %{_datadir}/%{appname}/addons
+%{_datadir}/%{appname}/addons/db/
+
+%files node
+%dir %{_datadir}/%{appname}/addons
+%{_datadir}/%{appname}/addons/node/
+
 %changelog
+* Mon Sep 28 2026 Incept0s <noreply@users.noreply.github.com> - 2.0-1
+- New optional subpackages lamppost-db (database instances) and
+  lamppost-node (Vite and npm dev servers)
+
 * Sat Sep 26 2026 Incept0s <noreply@users.noreply.github.com> - 1.0-1
 - First public release

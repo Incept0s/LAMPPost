@@ -10,6 +10,11 @@
 # Asks for your password once (system setup). After that, starting and
 # stopping LAMPPost never needs a password: every module runs as your user.
 #
+# Optional addons from this source tree:
+#   --with-db     lamppost-db: more database instances (PostgreSQL, SQLite,
+#                 MariaDB, and MySQL/MongoDB in Podman) and the Databases tab
+#   --with-node   lamppost-node: Vite and other npm dev servers, the Apps tab
+#
 set -euo pipefail
 
 SRC="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -117,13 +122,20 @@ fi
 [ "$(id -u)" -ne 0 ] || die "run install.sh as your normal user, not as root"
 FORCE_CONFIG=0
 SKIP_PACKAGES=0
+WITH_ADDONS=()
 for arg in "$@"; do
     case "$arg" in
         --force-config)  FORCE_CONFIG=1 ;;
         # used by lamppost-setup from the RPM: dnf already installed them
         --skip-packages) SKIP_PACKAGES=1 ;;
-        *) die "unknown option: $arg (use --force-config, --skip-packages)" ;;
+        --with-db)       WITH_ADDONS+=(db) ;;
+        --with-node)     WITH_ADDONS+=(node) ;;
+        *) die "unknown option: $arg (use --force-config, --skip-packages, --with-db, --with-node)" ;;
     esac
+done
+for addon in "${WITH_ADDONS[@]}"; do
+    [ -d "$SRC/addons/$addon" ] ||
+        die "the lamppost-$addon addon is not part of this copy of LAMPPost - use the lamppost-$addon package or the source tree"
 done
 ME=$(id -un)
 TZ_NAME=$(timedatectl show -p Timezone --value 2>/dev/null || echo UTC)
@@ -325,6 +337,29 @@ done
 printf '#!/bin/sh\n# LAMPPost: PHP command line with LAMPPost'"'"'s php.ini\nexec %s -c %s/php/php.ini "$@"\n' "${PHP_BIN:-/usr/bin/php}" "$PREFIX" > "$PREFIX/php/php"
 chmod 755 "$PREFIX/php/php"
 cp "$SRC/README.md" "$PREFIX/readme_en.txt"
+
+# Addons. A package keeps its files in /usr/share/lamppost/addons/<addon>
+# and is linked in here (the package's own install does that too, when
+# /opt/lamppost already exists); --with-<addon> copies it from this tree.
+# Either way only program files live in addons/ - the instances are in
+# databases/ and apps/ and are never touched here.
+mkdir -p "$PREFIX/addons"
+for addon in db node; do
+    packaged=/usr/share/lamppost/addons/$addon
+    target=$PREFIX/addons/$addon
+    if [ -d "$packaged" ] && { [ "$SRC/addons/$addon" = "$packaged" ] || [ ! -e "$target" ]; }; then
+        [ -L "$target" ] || { rm -rf "$target"; ln -s "$packaged" "$target"; }
+        say "Addon lamppost-$addon: from its package"
+    elif [[ " ${WITH_ADDONS[*]} " == *" $addon "* ]]; then
+        if [ -L "$target" ]; then
+            say "Addon lamppost-$addon comes from its package - the package's version stays"
+        else
+            say "Installing the lamppost-$addon addon"
+            rm -rf "$target.new"
+            cp -a "$SRC/addons/$addon" "$target.new" && rm -rf "$target" && mv "$target.new" "$target"
+        fi
+    fi
+done
 
 if [ ! -d "$PREFIX/mariadb/data/mysql" ]; then
     say "Initializing the MariaDB database (user root, no password - like XAMPP)"

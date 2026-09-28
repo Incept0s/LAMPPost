@@ -1,7 +1,7 @@
 # LAMPPost - development helpers.
 # Users do not need make: ./install.sh does everything.
 
-VERSION := 1.0
+VERSION := 2.0
 NAME    := lamppost
 TARBALL := $(NAME)-$(VERSION).tar.gz
 TOPDIR  := $(CURDIR)/rpmbuild

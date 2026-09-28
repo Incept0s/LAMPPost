@@ -290,9 +290,28 @@ pub fn spawn_container_watch(
         .ok();
 }
 
+/// The login name of this process's user, from the account database - not
+/// from $USER, which can name someone else after su.
+fn login_name() -> Option<String> {
+    // SAFETY: getpwuid returns a pointer into static storage or NULL; the
+    // name is copied out before anything else can call it on this thread
+    unsafe {
+        let entry = libc::getpwuid(libc::getuid());
+        if entry.is_null() {
+            return None;
+        }
+        Some(std::ffi::CStr::from_ptr((*entry).pw_name).to_string_lossy().into_owned())
+    }
+}
+
 /// The instance folders of the running lamppost-db containers (their label).
 fn running_containers() -> HashSet<String> {
-    let output = std::process::Command::new("podman")
+    let mut command = std::process::Command::new("podman");
+    // rootless Podman finds the user's sub-IDs by $USER
+    if let Some(name) = login_name() {
+        command.env("USER", name);
+    }
+    let output = command
         .args(["ps", "--filter", "label=lamppost.dir", "--format", "{{index .Labels \"lamppost.dir\"}}"])
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())

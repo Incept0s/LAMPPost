@@ -17,15 +17,18 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck php-cli
       - name: Shell scripts
         run: |
-          bash -n install.sh uninstall.sh src/lamppost src/distro.sh
-          shellcheck -S warning install.sh uninstall.sh src/lamppost src/distro.sh \
+          bash -n install.sh uninstall.sh src/lamppost src/distro.sh src/addon-lib.sh
+          shellcheck -S warning -x install.sh uninstall.sh src/lamppost src/distro.sh src/addon-lib.sh \
+                     addons/*/bin/* addons/db/engines/*.sh \
                      packaging/build-deb.sh packaging/build-appimage.sh
       - name: PHP syntax
-        run: php -l htdocs/index.php && php -l htdocs/dashboard/index.php
+        run: |
+          php -l htdocs/index.php && php -l htdocs/dashboard/index.php
+          php -l addons/db/adminer/index.php && php -l templates/phpMyAdmin/config.inc.php
       - name: Python servers
         run: python3 -m py_compile src/lamppost-ftpd src/mail-catcher
       - name: Control panel
-        run: cd panel && cargo build --release && cargo clippy --release -- -D warnings
+        run: cd panel && cargo build --release && cargo clippy --release -- -D warnings && cargo test --release
 
   rpm:
     # built on the oldest supported Fedora: an RPM built on a newer one needs its
@@ -63,7 +66,7 @@ jobs:
         env:
           APPIMAGE_EXTRACT_AND_RUN: 1
       - name: Check the package
-        run: dpkg-deb --info dist/*.deb && dpkg-deb --contents dist/*.deb | head -20
+        run: for deb in dist/*.deb; do dpkg-deb --info "$deb" && dpkg-deb --contents "$deb" | head -20; done
       - uses: actions/upload-artifact@v4
         with:
           name: lamppost-deb-appimage

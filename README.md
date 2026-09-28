@@ -11,7 +11,7 @@
 [![Debian](https://img.shields.io/badge/Debian-13%2B-a80030.svg)](https://www.debian.org/)
 [![Packages](https://img.shields.io/badge/packages-RPM%20%7C%20DEB%20%7C%20AppImage-f27121.svg)](../../releases)
 
-[![Skills](https://skillicons.dev/icons?i=linux,redhat,debian,ubuntu,rust,php,mysql,python,bash&theme=dark)](https://skillicons.dev)
+[![Skills](https://skillicons.dev/icons?i=linux,redhat,debian,ubuntu,rust,php,mysql,postgres,sqlite,mongodb,nodejs,vite,python,bash&theme=dark)](https://skillicons.dev)
 
 <img src="docs/screenshots/modern-light.png" width="780" alt="The LAMPPost Control Panel">
 
@@ -47,6 +47,15 @@ never asks for a password: every module runs as your own user.
 Everything listens on `127.0.0.1` only, so nothing is reachable from your
 network unless you change that yourself.
 
+Two optional addons, each a package of its own, add tabs to the panel:
+
+| Addon | Adds | Details |
+|-------|------|---------|
+| **lamppost-db** | As many database instances as you like: PostgreSQL, SQLite, more MariaDB servers, MySQL and MongoDB | [Databases addon](#databases-addon) |
+| **lamppost-node** | Vite (React, Vue, …) and other npm dev servers | [Apps addon](#apps-addon) |
+
+Without them LAMPPost is exactly the module list above.
+
 ## Download
 
 Every [release](../../releases) has all three formats. They contain the same
@@ -57,6 +66,12 @@ program; pick whichever fits your system.
 | **RPM** | Fedora, RHEL | `sudo dnf install ./lamppost-*.rpm` then `lamppost-setup` |
 | **DEB** | Debian 13+, Ubuntu 24.04+ | `sudo apt install ./lamppost_*.deb` then `lamppost-setup` |
 | **AppImage** | anything else | `chmod +x LAMPPost-*.AppImage` then `./LAMPPost-*.AppImage --setup` |
+
+The addons are separate packages next to the main one: `lamppost-db` and
+`lamppost-node` (`sudo dnf install ./lamppost-db-*.rpm`, or `sudo apt install
+./lamppost-db_*.deb`). Your package manager brings what they need. The
+AppImage does not include the addons yet; use the packages or a source
+install for them.
 
 `lamppost-setup` (or `--setup`) asks for your password once: it installs the
 missing packages of your distribution, allows normal programs to use ports from
@@ -82,6 +97,10 @@ works from the terminal; only the window is missing.
 Running `./install.sh` again is safe: it updates the program files and keeps
 your configuration, databases and everything in `htdocs`. Add `--force-config`
 to regenerate the configuration files (the old ones are kept as `*.bak`).
+
+`./install.sh --with-db` and `./install.sh --with-node` install the addons
+from the source tree as well. Their programs are checked for, not installed:
+PostgreSQL, SQLite, Podman and Node.js come from your package manager.
 
 Log out and back in once after the first install, so the new group membership
 takes effect.
@@ -151,10 +170,109 @@ accepted as aliases.
     lamppost                     command line tool
     lamppost-control             control panel
     distro.sh                    where this system keeps Apache, PHP, MariaDB
+    addons/db, addons/node       the addons, when installed
+    databases/<name>/            one folder per database instance (lamppost-db)
+    apps/<name>/                 one folder per registered app (lamppost-node)
 ```
 
 The layout follows XAMPP's, so tutorials that say "put it in `htdocs`" work
 without translation.
+
+## Databases addon
+
+`lamppost-db` adds a **Databases** tab and `lamppost db`. Each instance is one
+folder in `/opt/lamppost/databases/<name>/` with its own data, configuration,
+logs, socket, backups and port, and its `instance.ini` is the single source
+of truth for it.
+
+<div align="center">
+<img src="docs/screenshots/databases.png" width="780" alt="The Databases tab">
+</div>
+
+| Engine | How it runs | First port | Web admin |
+|--------|-------------|------------|-----------|
+| **PostgreSQL** | your distribution's server, `initdb` + `pg_ctl` as you | 5432 | Adminer |
+| **SQLite** | a file, no server | – | Adminer |
+| **MariaDB** | more servers from your distribution's MariaDB, next to LAMPPost's own on 3306 (which is not touched) | 3307 | phpMyAdmin |
+| **MySQL** | the official `mysql:8.4` image in rootless Podman | 3308 | Adminer |
+| **MongoDB** | the official `mongo:8` image in rootless Podman | 27017 | `mongosh` in a terminal |
+
+```bash
+/opt/lamppost/lamppost db create shop --engine postgresql     # next free port from 5432
+/opt/lamppost/lamppost db create notes --engine sqlite
+/opt/lamppost/lamppost db start shop                          # or: lamppost db start (all)
+/opt/lamppost/lamppost db list
+/opt/lamppost/lamppost db backup shop                         # into databases/shop/backups/
+/opt/lamppost/lamppost db shell shop                          # psql, mariadb, sqlite3, mysql or mongosh
+/opt/lamppost/lamppost db remove shop                         # stop, then move to databases/.trash/
+```
+
+* **Ports** are picked automatically: the engine's first port, or the next one
+  that no other instance has in its `instance.ini` (running or not), that is
+  not one of LAMPPost's own and that nothing listens on. `--port` picks one
+  yourself.
+* **No passwords**, like LAMPPost's MariaDB: PostgreSQL's superuser `postgres`
+  and the `root` user of MariaDB and MySQL have none, and MongoDB runs without
+  authentication. All of it is reachable from `127.0.0.1` only.
+* **Backups** are complete dumps: `pg_dumpall`, `mariadb-dump`/`mysqldump
+  --all-databases`, SQLite's online `.backup`, `mongodump --archive`. Restore
+  with `gunzip -c <backup> | lamppost db shell <name>`, for MongoDB with
+  `podman exec -i lamppost-<name> mongorestore --archive --gzip --drop < <backup>`.
+* **Removing never deletes.** The folder moves to `databases/.trash/`; delete
+  it there when you are sure.
+* **Admin**: MariaDB instances get their own entries in LAMPPost's phpMyAdmin.
+  PostgreSQL, SQLite and MySQL open Adminer at `http://localhost/adminer/`
+  through a small LAMPPost page that logs in to the instance directly. Adminer
+  itself is not part of LAMPPost: Debian and Ubuntu package it (`sudo apt
+  install adminer`); on Fedora, save `adminer.php` from
+  [adminer.org](https://www.adminer.org/) as `/opt/lamppost/htdocs/adminer/adminer.php`.
+  PostgreSQL in Adminer needs PHP's PostgreSQL support (`php-pgsql`).
+* **Autostart**: instances with the switch on start when the control panel
+  opens, like the modules' autostart.
+
+### Why MySQL and MongoDB run in containers
+
+Everything else in LAMPPost is a package of your distribution; these two are
+the one exception, because there is no such package to use. MySQL cannot be
+installed next to MariaDB (the packages conflict), and Debian does not
+package it at all. MongoDB is in neither Fedora nor Debian, because its
+licence (the SSPL) is not accepted there.
+
+So they run their official images in **rootless Podman**: as your user, like
+everything else, published on `127.0.0.1` only. The image is downloaded the
+first time you create such an instance (roughly 250–300 MB each) and updated
+with `podman pull`. The data stays in the instance's `data/` folder and belongs
+to you. Podman is only a recommended package: without it, the other engines
+work as usual. MySQL (GPL) and MongoDB (SSPL) are not distributed by LAMPPost;
+Podman downloads them from Docker Hub under their own licences.
+
+## Apps addon
+
+`lamppost-node` adds an **Apps** tab and `lamppost app`: register a project
+folder once, then start and stop its dev server next to the rest of the stack.
+
+<div align="center">
+<img src="docs/screenshots/apps.png" width="780" alt="The Apps tab">
+</div>
+
+```bash
+npm create vite@latest shop -- --template react && (cd shop && npm install)
+/opt/lamppost/lamppost app add shop --path ./shop          # next free port from 5173
+/opt/lamppost/lamppost app start shop                      # http://127.0.0.1:5173/
+/opt/lamppost/lamppost app logs shop                       # follow its output
+/opt/lamppost/lamppost app remove shop                     # unregister; the project stays as it is
+```
+
+* The command is `npm run dev -- --host 127.0.0.1 --port $PORT --strictPort`
+  unless you give `--command`; `$PORT` is the app's port from `instance.ini`.
+* Apps run with your **distribution's Node.js**, so the panel and a terminal
+  start them the same way even if you also use nvm. Set `node = <path>` in an
+  app's `instance.ini` to use another one.
+* Before starting, LAMPPost checks the project's Vite against that Node.js (Vite
+  names the versions it needs) and says so clearly if Node.js is too old.
+* Vite's hot reload works directly on the app's port. A proxy through Apache
+  (`shop.localhost`) is not included: it would need changes to existing
+  Apache configurations.
 
 ## Appearance
 
@@ -203,6 +321,10 @@ configured for convenience, not for the open internet:
   (`net.ipv4.ip_unprivileged_port_start = 21`), so LAMPPost can use port 80
   without root. This also lets any other program of any user bind those ports.
   `./uninstall.sh` puts the limit back to 1024.
+
+* The addons follow the same rule: database instances and apps listen on
+  `127.0.0.1` only, and their databases have no passwords either. The Adminer
+  page at `/adminer/` answers requests from this computer only.
 
 Do not run this on a server. To report a security problem, see
 [SECURITY.md](SECURITY.md).
@@ -254,11 +376,11 @@ can run at a time. Both can stay installed.
 
 ## Project status
 
-Version 1.0, the first public release.
+Version 2.0: the lamppost-db and lamppost-node addons.
 
 | | |
 |---|---|
-| Tested | Fedora 44 (daily use); Debian 13 install, start and on-demand package install in a container before release |
+| Tested | Fedora 44 (daily use); Debian 13 install, start and on-demand package install in a container before release. Addons: every engine and a fresh Vite React app on Fedora 44 |
 | Should work | RHEL-family and Ubuntu 24.04+, same package layout |
 | Packages | RPM, DEB and AppImage, built and linted by CI for every tagged release |
 | Not planned | Flatpak (a sandbox cannot control host services), Windows, macOS |

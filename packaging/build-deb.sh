@@ -8,7 +8,7 @@
 # "make deb" runs this for you, in a Debian container if you are not on one.
 set -euo pipefail
 
-VERSION=${1:-1.0}
+VERSION=${1:-2.0}
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 OUT=$ROOT/dist
 STAGE=$(mktemp -d)
@@ -107,3 +107,67 @@ PACKAGE="$OUT/lamppost_${VERSION}_${ARCH}.deb"
 dpkg-deb --build --root-owner-group "$STAGE" "$PACKAGE" >/dev/null
 echo "==> $PACKAGE"
 dpkg-deb --info "$PACKAGE" | sed -n '2,8p'
+
+# --- the addons: lamppost-db and lamppost-node (architecture: all) ----------------
+# Their files go to /usr/share/lamppost/addons/<addon>; /opt/lamppost/addons/<addon>
+# links there. /opt/lamppost belongs to the user who ran lamppost-setup, so
+# the link is made here when it exists already, and by lamppost-setup if not.
+build_addon() {  # <addon> <depends> <recommends> <summary> <description...>
+    local addon=$1 depends=$2 recommends=$3 summary=$4 stage
+    shift 4
+    stage=$(mktemp -d)
+    install -d "$stage/DEBIAN" "$stage/usr/share/lamppost/addons" "$stage/usr/share/doc/lamppost-$addon"
+    cp -a "$ROOT/addons/$addon" "$stage/usr/share/lamppost/addons/$addon"
+    install -Dm644 "$ROOT/LICENSE" "$stage/usr/share/doc/lamppost-$addon/copyright"
+    {
+        echo "Package: lamppost-$addon"
+        echo "Version: $VERSION"
+        echo "Section: web"
+        echo "Priority: optional"
+        echo "Architecture: all"
+        echo "Maintainer: Incept0s <noreply@users.noreply.github.com>"
+        echo "Installed-Size: $(du -ks "$stage" | cut -f1)"
+        echo "Depends: $depends"
+        [ -z "$recommends" ] || echo "Recommends: $recommends"
+        echo "Homepage: https://github.com/Incept0s/lamppost"
+        echo "Description: $summary"
+        printf ' %s\n' "$@"
+    } > "$stage/DEBIAN/control"
+    cat > "$stage/DEBIAN/postinst" <<EOF
+#!/bin/sh
+set -e
+if [ -d /opt/lamppost ] && [ ! -e /opt/lamppost/addons/$addon ]; then
+    owner=\$(stat -c %u:%g /opt/lamppost)
+    install -d -o "\${owner%:*}" -g "\${owner#*:}" /opt/lamppost/addons
+    ln -s /usr/share/lamppost/addons/$addon /opt/lamppost/addons/$addon
+    chown -h "\$owner" /opt/lamppost/addons/$addon
+fi
+exit 0
+EOF
+    cat > "$stage/DEBIAN/postrm" <<EOF
+#!/bin/sh
+set -e
+if [ "\$1" = remove ] || [ "\$1" = purge ]; then
+    [ ! -L /opt/lamppost/addons/$addon ] || rm -f /opt/lamppost/addons/$addon
+fi
+exit 0
+EOF
+    chmod 755 "$stage/DEBIAN/postinst" "$stage/DEBIAN/postrm"
+    dpkg-deb --build --root-owner-group "$stage" "$OUT/lamppost-${addon}_${VERSION}_all.deb" >/dev/null
+    rm -rf "$stage"
+    echo "==> $OUT/lamppost-${addon}_${VERSION}_all.deb"
+}
+
+build_addon db "lamppost (>= $VERSION)" \
+    "postgresql, sqlite3, mariadb-server, podman, php-pgsql, php-sqlite3, adminer" \
+    "Database instances for LAMPPost: PostgreSQL, SQLite, MariaDB, MySQL, MongoDB" \
+    "Adds a Databases tab and \"lamppost db\" to LAMPPost: as many database" \
+    "instances as you like, each in its own folder with its own port." \
+    "PostgreSQL, SQLite and extra MariaDB servers run from Debian's packages as" \
+    "your user; MySQL and MongoDB, which Debian does not package, run their" \
+    "official images in rootless Podman. Everything listens on 127.0.0.1 only."
+build_addon node "lamppost (>= $VERSION), nodejs, npm" "" \
+    "Vite and npm dev servers for LAMPPost" \
+    "Adds an Apps tab and \"lamppost app\" to LAMPPost: register Vite (React," \
+    "Vue, ...) and other npm projects, and start, stop and watch their dev" \
+    "servers next to the rest of the stack, with Debian's Node.js."

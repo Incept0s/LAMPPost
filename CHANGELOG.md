@@ -4,6 +4,41 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
+## [2.0] - 2026-09-28
+
+Two optional addons, each a package of its own. Without them LAMPPost
+behaves exactly as 1.0.
+
+### Added
+* **lamppost-db** and a **Databases** tab: as many database instances as you
+  like, each in its own folder with its own port on 127.0.0.1.
+  PostgreSQL (distribution server, `initdb`/`pg_ctl` as you), SQLite (files),
+  more MariaDB servers next to LAMPPost's own, and MySQL and MongoDB as
+  official images in rootless Podman - the only exception to "distribution
+  packages only", because no distribution package can be used for them.
+* `lamppost db list|create|start|stop|restart|status|backup|remove|shell|admin|engines`:
+  automatic ports, complete backups (`pg_dumpall`, `mariadb-dump`, `.backup`,
+  `mysqldump`, `mongodump`), removal into `.trash` instead of deleting.
+* Databases tab: numbers (instances, running, disk used, never backed up),
+  engine filter, one row per instance with status, port (copies the
+  connection string), size, last backup, autostart, Start/Stop, Admin, Shell,
+  and a New database dialog with live checks.
+* Admin: MariaDB instances get phpMyAdmin server entries; PostgreSQL, SQLite
+  and MySQL open Adminer (from the distribution or adminer.org) through a
+  LAMPPost page that logs in to the instance directly; MongoDB opens mongosh.
+* **lamppost-node** and an **Apps** tab: Vite and other npm dev servers,
+  `lamppost app list|add|start|stop|restart|status|logs|remove|node`, run with
+  the distribution's Node.js after checking it against the project's Vite.
+* `./install.sh --with-db` and `--with-node` for source installs.
+
+### Changed
+* `lamppost db ...` and `lamppost app ...` hand over to the addons, and say
+  which package to install when an addon is missing (exit code 3).
+* phpMyAdmin's `config.inc.php` loads the MariaDB instances' server entries;
+  existing configurations get this include once, from `lamppost db`.
+* `make lint` fails on shellcheck warnings instead of reporting them as
+  "shellcheck not installed".
+
 ## [1.0] - 2026-09-26
 
 First public release.

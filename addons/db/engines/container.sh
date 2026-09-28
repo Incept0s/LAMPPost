@@ -18,6 +18,11 @@
 
 ENGINE_KIND=container
 CONTAINER_UID=999
+
+# Rootless Podman finds the user's sub-IDs (/etc/subuid) by $USER. When that
+# names someone else (su without "-", some service environments), it maps a
+# single ID and fails with "are all the IDs mapped in the user namespace?".
+podman() { USER=$(id -un) command podman "$@"; }
 ENGINE_WHY="$ENGINE_LABEL runs in a rootless Podman container, because no distribution package can be used (see the README)."
 
 engine_packages() { echo "podman"; }
