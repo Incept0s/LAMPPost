@@ -6,7 +6,7 @@
 use crate::ini::Ini;
 use crate::modules::{cmdline_contains, read_pid};
 use crate::settings::path;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -48,6 +48,8 @@ pub struct Engine {
     cmdline: &'static str,
     /// the main log file, relative to the instance folder
     log: &'static str,
+    /// no web admin: Admin opens its shell in a terminal
+    pub terminal_admin: bool,
 }
 
 pub const ENGINES: &[Engine] = &[
@@ -57,15 +59,20 @@ pub const ENGINES: &[Engine] = &[
         pidfile: "data/postmaster.pid",
         cmdline: "data",
         log: "logs/postgresql.log",
+        terminal_admin: false,
     },
-    Engine { key: "sqlite", label: "SQLite", pidfile: "", cmdline: "", log: "" },
+    Engine { key: "sqlite", label: "SQLite", pidfile: "", cmdline: "", log: "", terminal_admin: false },
     Engine {
         key: "mariadb",
         label: "MariaDB",
         pidfile: "run/mariadbd.pid",
         cmdline: "conf/my.cnf",
         log: "logs/mariadb.log",
+        terminal_admin: false,
     },
+    // container engines: their state comes from Podman (see spawn_container_watch)
+    Engine { key: "mysql", label: "MySQL", pidfile: "", cmdline: "", log: "logs/container.log", terminal_admin: false },
+    Engine { key: "mongodb", label: "MongoDB", pidfile: "", cmdline: "", log: "logs/container.log", terminal_admin: true },
 ];
 
 pub fn engine(key: &str) -> Option<&'static Engine> {
@@ -90,7 +97,8 @@ pub fn conn_string(engine: &str, name: &str, port: Option<u16>) -> String {
     let port = port.map(|p| p.to_string()).unwrap_or_default();
     match engine {
         "postgresql" => format!("postgresql://postgres@127.0.0.1:{port}/postgres"),
-        "mariadb" => format!("mysql://root@127.0.0.1:{port}/"),
+        "mariadb" | "mysql" => format!("mysql://root@127.0.0.1:{port}/"),
+        "mongodb" => format!("mongodb://127.0.0.1:{port}/"),
         "sqlite" => root().join(name).join("data").join(format!("{name}.sqlite")).display().to_string(),
         _ => format!("127.0.0.1:{port}"),
     }
@@ -107,6 +115,8 @@ pub struct Instance {
     pub last_backup: String,
     // live state
     pub pid: Option<i32>,
+    /// a container engine's container is running
+    pub up: bool,
     /// "Starting", "Stopping", "Backing up" ... while lamppost-db works on it
     pub busy: Option<&'static str>,
 }
@@ -132,6 +142,7 @@ impl Instance {
             version: get("version"),
             last_backup: get("last_backup"),
             pid: None,
+            up: false,
             busy: None,
             name,
         })
@@ -142,7 +153,7 @@ impl Instance {
     }
 
     pub fn running(&self) -> bool {
-        self.pid.is_some()
+        self.pid.is_some() || self.up
     }
 
     /// running, stopped, or ready for a file database (it has no server)
@@ -162,8 +173,9 @@ impl Instance {
         engine(&self.engine).filter(|e| !e.log.is_empty()).map(|e| self.dir.join(e.log))
     }
 
-    fn refresh(&mut self) {
+    fn refresh(&mut self, containers: &HashSet<String>) {
         self.pid = None;
+        self.up = self.kind == Kind::Container && containers.contains(&self.dir.display().to_string());
         let Some(engine) = engine(&self.engine) else { return };
         if engine.pidfile.is_empty() {
             return;
@@ -190,14 +202,15 @@ impl Instance {
 }
 
 /// Read the instance folders again, keeping what only the panel knows (busy).
-pub fn refresh(instances: &mut Vec<Instance>) {
+/// `containers` holds the instance folders whose container runs.
+pub fn refresh(instances: &mut Vec<Instance>, containers: &HashSet<String>) {
     let mut fresh: Vec<Instance> = std::fs::read_dir(root())
         .map(|dir| dir.flatten().filter_map(|entry| Instance::load(&entry.path())).collect())
         .unwrap_or_default();
     fresh.sort_by(|a, b| a.name.cmp(&b.name));
     for instance in &mut fresh {
         instance.busy = instances.iter().find(|old| old.name == instance.name).and_then(|old| old.busy);
-        instance.refresh();
+        instance.refresh(containers);
     }
     *instances = fresh;
 }
@@ -244,6 +257,57 @@ pub fn spawn_sizer(poke: crossbeam_channel::Receiver<()>, report: impl Fn(HashMa
         .ok();
 }
 
+/// Which container instances run, asked from Podman every 5 seconds (or
+/// right away when poked, after a start or stop) - one "podman ps" for all
+/// of them, and none at all while there is no container instance.
+pub fn spawn_container_watch(
+    poke: crossbeam_channel::Receiver<()>,
+    report: impl Fn(HashSet<String>) + Send + 'static,
+) {
+    std::thread::Builder::new()
+        .name("database-containers".into())
+        .spawn(move || {
+            let mut last: Option<HashSet<String>> = None;
+            loop {
+                let wanted = std::fs::read_dir(root())
+                    .map(|dir| {
+                        dir.flatten().any(|e| {
+                            Ini::load(&e.path().join("instance.ini")).get("instance", "kind") == Some("container")
+                        })
+                    })
+                    .unwrap_or(false);
+                let running = if wanted { running_containers() } else { HashSet::new() };
+                if last.as_ref() != Some(&running) {
+                    report(running.clone());
+                    last = Some(running);
+                }
+                match poke.recv_timeout(Duration::from_secs(5)) {
+                    Ok(()) | Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
+                    Err(crossbeam_channel::RecvTimeoutError::Disconnected) => return,
+                }
+            }
+        })
+        .ok();
+}
+
+/// The instance folders of the running lamppost-db containers (their label).
+fn running_containers() -> HashSet<String> {
+    let output = std::process::Command::new("podman")
+        .args(["ps", "--filter", "label=lamppost.dir", "--format", "{{index .Labels \"lamppost.dir\"}}"])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output();
+    match output {
+        Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(str::to_string)
+            .collect(),
+        _ => HashSet::new(),
+    }
+}
+
 /// An engine as "lamppost db engines" reports it (for the New dialog).
 #[derive(Clone)]
 pub struct EngineInfo {
@@ -253,6 +317,8 @@ pub struct EngineInfo {
     pub installed: bool,
     pub version: String,
     pub install: String,
+    /// why it runs in a container, for the container engines
+    pub note: String,
     pub next_port: Option<u16>,
 }
 
@@ -271,6 +337,7 @@ pub fn parse_engines(text: &str) -> Vec<EngineInfo> {
                 installed: ini.get_bool(e.key, "installed", false),
                 version: get("version"),
                 install: get("install"),
+                note: get("note"),
                 next_port: get("next_port").parse().ok(),
             }
         })

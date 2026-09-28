@@ -201,6 +201,16 @@ pub fn setting_row(
     control(&mut right);
 }
 
+/// The width `segmented` will take for these labels.
+pub fn segmented_width(ui: &egui::Ui, labels: &[&str]) -> f32 {
+    let font = FontId::new(12.5, semibold());
+    labels
+        .iter()
+        .map(|label| ui.painter().layout_no_wrap(label.to_string(), font.clone(), Color32::WHITE).size().x + 24.0)
+        .sum::<f32>()
+        + 4.0
+}
+
 /// Segmented control: one of a few options, the chosen one highlighted.
 /// Returns true when the choice changed.
 pub fn segmented<T: PartialEq + Copy>(

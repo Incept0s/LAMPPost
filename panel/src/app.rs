@@ -29,6 +29,8 @@ pub enum Msg {
     Db { args: Vec<String>, code: i32, output: String },
     /// disk space of each database instance, from the background thread
     DbSizes(std::collections::HashMap<String, u64>),
+    /// folders of the database instances whose container runs
+    DbContainers(std::collections::HashSet<String>),
 }
 
 struct LogLine {
@@ -395,6 +397,7 @@ impl App {
                 }
                 Msg::Db { args, code, output } => self.db_finished(args, code, output),
                 Msg::DbSizes(sizes) => self.db_sizes(sizes),
+                Msg::DbContainers(running) => self.db_containers(running),
             }
         }
     }

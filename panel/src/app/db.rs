@@ -10,7 +10,7 @@ use crate::settings::Look;
 use crate::widgets::{card, cell, filled_button, heading, muted, plain_button, section, segmented, switch, tag, tile};
 use crate::{addons, cli, theme};
 use eframe::egui::{self, Align, FontId, Layout, RichText, Vec2};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 /// Space the log keeps under the table: a share of the height, so a small
@@ -49,6 +49,9 @@ pub(super) struct DbState {
     /// the port button that was just clicked, for its "Copied" feedback
     copied: Option<(String, Instant)>,
     sizer: Option<crossbeam_channel::Sender<()>>,
+    /// folders of the instances whose container runs, from the watcher
+    containers: HashSet<String>,
+    watcher: Option<crossbeam_channel::Sender<()>>,
     autostarted: bool,
 }
 
@@ -77,6 +80,8 @@ impl DbState {
             trash: String::new(),
             copied: None,
             sizer: None,
+            containers: HashSet::new(),
+            watcher: None,
             autostarted: false,
         }
     }
@@ -84,6 +89,12 @@ impl DbState {
     fn poke_sizer(&self) {
         if let Some(sizer) = &self.sizer {
             let _ = sizer.send(());
+        }
+    }
+
+    fn poke_watcher(&self) {
+        if let Some(watcher) = &self.watcher {
+            let _ = watcher.send(());
         }
     }
 }
@@ -118,21 +129,35 @@ impl App {
                 crate::wake_ui();
             });
             self.db.sizer = Some(poke);
+            let (poke, wait) = crossbeam_channel::unbounded();
+            let tx = self.tx.clone();
+            databases::spawn_container_watch(wait, move |running| {
+                let _ = tx.send(Msg::DbContainers(running));
+                crate::wake_ui();
+            });
+            self.db.watcher = Some(poke);
         }
-        let before: Vec<(String, Option<i32>)> = self.db.instances.iter().map(|i| (i.name.clone(), i.pid)).collect();
-        databases::refresh(&mut self.db.instances);
-        let changes: Vec<(String, Option<i32>)> = self
+        let before: Vec<(String, bool)> = self.db.instances.iter().map(|i| (i.name.clone(), i.running())).collect();
+        databases::refresh(&mut self.db.instances, &self.db.containers);
+        let changes: Vec<(String, bool, String)> = self
             .db
             .instances
             .iter()
             .filter(|i| i.kind != Kind::File)
-            .filter(|i| before.iter().any(|(name, pid)| *name == i.name && pid.is_some() != i.pid.is_some()))
-            .map(|i| (i.name.clone(), i.pid))
+            .filter(|i| before.iter().any(|(name, was)| *name == i.name && *was != i.running()))
+            .map(|i| {
+                let how = match i.pid {
+                    Some(pid) => format!("PID {pid}"),
+                    None => format!("container lamppost-{}", i.name),
+                };
+                (i.name.clone(), i.running(), how)
+            })
             .collect();
-        for (name, pid) in changes {
-            match pid {
-                Some(pid) => self.log(&name, format!("Running (PID {pid})")),
-                None => self.log(&name, "Stopped"),
+        for (name, running, how) in changes {
+            if running {
+                self.log(&name, format!("Running ({how})"));
+            } else {
+                self.log(&name, "Stopped");
             }
         }
         if !self.db.autostarted {
@@ -250,11 +275,19 @@ impl App {
         if matches!(verb, "create" | "backup" | "remove") {
             self.db.poke_sizer();
         }
+        if matches!(verb, "start" | "stop" | "backup" | "remove") {
+            self.db.poke_watcher();
+        }
         self.poll_faster();
     }
 
     pub(super) fn db_sizes(&mut self, sizes: HashMap<String, u64>) {
         self.db.sizes = sizes;
+    }
+
+    pub(super) fn db_containers(&mut self, running: HashSet<String>) {
+        self.db.containers = running;
+        self.refresh_databases();
     }
 
     fn open_new_database(&mut self) {
@@ -289,30 +322,47 @@ impl App {
         });
 
         // engine filter and the actions for all of them
+        let mut options: Vec<(usize, String)> = vec![(0, format!("All  {}", self.db.instances.len()))];
+        for (index, engine) in databases::ENGINES.iter().enumerate() {
+            let count = self.db.instances.iter().filter(|i| i.engine == engine.key).count();
+            if count > 0 {
+                options.push((index + 1, format!("{}  {count}", engine.label)));
+            }
+        }
+        if !options.iter().any(|(i, _)| *i == self.db.filter) {
+            self.db.filter = 0;
+        }
+        let options: Vec<(usize, &str)> = options.iter().map(|(i, l)| (*i, l.as_str())).collect();
+        let labels: Vec<&str> = options.iter().map(|(_, l)| *l).collect();
+        // the filter and the three buttons share a line when they fit
+        let buttons = 120.0 + 2.0 * 86.0 + 3.0 * 10.0;
+        let one_line = crate::widgets::segmented_width(ui, &labels) + buttons + 20.0 <= ui.available_width();
+        let mut filter = self.db.filter;
         let mut new = false;
         let mut start_all = false;
         let mut stop_all = false;
-        ui.horizontal(|ui| {
-            let mut options: Vec<(usize, String)> = vec![(0, format!("All  {}", self.db.instances.len()))];
-            for (index, engine) in databases::ENGINES.iter().enumerate() {
-                let count = self.db.instances.iter().filter(|i| i.engine == engine.key).count();
-                if count > 0 {
-                    options.push((index + 1, format!("{}  {count}", engine.label)));
-                }
-            }
-            if !options.iter().any(|(i, _)| *i == self.db.filter) {
-                self.db.filter = 0;
-            }
-            let options: Vec<(usize, &str)> = options.iter().map(|(i, l)| (*i, l.as_str())).collect();
-            segmented(ui, &p, &mut self.db.filter, &options, true);
+        let stopped = self.db.instances.iter().any(|i| i.kind != Kind::File && !i.running() && i.busy.is_none());
+        let started = self.db.instances.iter().any(|i| i.running() && i.busy.is_none());
+        let mut actions = |ui: &mut egui::Ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 new = filled_button(ui, &p, look, "New database", p.accent_btn, 120.0).clicked();
-                let stopped = self.db.instances.iter().any(|i| i.kind != Kind::File && !i.running() && i.busy.is_none());
-                let started = self.db.instances.iter().any(|i| i.running() && i.busy.is_none());
                 stop_all = ui.add_enabled(started, egui::Button::new("Stop all").min_size(Vec2::new(86.0, 30.0))).clicked();
-                start_all = ui.add_enabled(stopped, egui::Button::new("Start all").min_size(Vec2::new(86.0, 30.0))).clicked();
+                start_all =
+                    ui.add_enabled(stopped, egui::Button::new("Start all").min_size(Vec2::new(86.0, 30.0))).clicked();
             });
-        });
+        };
+        if one_line {
+            ui.horizontal(|ui| {
+                segmented(ui, &p, &mut filter, &options, true);
+                actions(ui);
+            });
+        } else {
+            ui.horizontal(|ui| {
+                segmented(ui, &p, &mut filter, &options, true);
+            });
+            ui.horizontal(|ui| actions(ui));
+        }
+        self.db.filter = filter;
         if new {
             self.open_new_database();
         }
@@ -555,7 +605,21 @@ impl App {
                 let running = self.db.instances.iter().any(|i| i.name == name && i.running());
                 self.db_run(if running { "stop" } else { "start" }, vec![name]);
             }
-            RowAction::Admin(name) => self.db_run("admin", vec![name]),
+            RowAction::Admin(name) => {
+                // engines without a web admin (MongoDB): their shell instead
+                let terminal = self
+                    .db
+                    .instances
+                    .iter()
+                    .find(|i| i.name == name)
+                    .and_then(|i| databases::engine(&i.engine))
+                    .is_some_and(|e| e.terminal_admin);
+                if terminal {
+                    self.row_action(ctx, RowAction::Shell(name));
+                } else {
+                    self.db_run("admin", vec![name]);
+                }
+            }
             RowAction::Shell(name) => {
                 let lamppost = crate::settings::path("lamppost").display().to_string();
                 let command = [lamppost, "db".into(), "shell".into(), name.clone()];
@@ -655,6 +719,24 @@ impl App {
                     app.db.new.error.clear();
                 }
                 if let Some(engine) = app.selected_engine().cloned() {
+                    if engine.kind == Kind::Container {
+                        egui::Frame::new()
+                            .fill(p.accent_soft)
+                            .corner_radius(egui::CornerRadius::same(if look == Look::Classic { 2 } else { 8 }))
+                            .inner_margin(egui::Margin::same(10))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{} LAMPPost otherwise uses only your distribution's packages. The image is \
+                                         downloaded when you create the first {} instance.",
+                                        engine.note, engine.label
+                                    ))
+                                    .size(12.0)
+                                    .color(p.text),
+                                );
+                            });
+                    }
                     if engine.installed {
                         let how = match engine.kind {
                             Kind::Native => "runs as your user from your distribution's package",
