@@ -48,6 +48,8 @@ Usage:
 
 Starting and stopping also works without the panel:
   lamppost start|stop|status [module...]
+  lamppost db ...     database instances (lamppost-db addon)
+  lamppost app ...    Vite and npm dev servers (lamppost-node addon)
 ";
 
 // ---------------------------------------------------------------- the sockets
@@ -192,6 +194,8 @@ fn tray_mode() -> eframe::Result<()> {
                 tell("window", "quit");
                 return Ok(());
             }
+            // no tray on this desktop: end this process only, the window stays
+            Ok(tray::Cmd::Unavailable) => return Ok(()),
             Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
             Err(crossbeam_channel::RecvTimeoutError::Disconnected) => return Ok(()),
         }

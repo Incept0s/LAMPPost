@@ -11,6 +11,8 @@ pub enum Cmd {
     StopAll,
     OpenUrl(String),
     Quit,
+    /// the desktop has no tray (no D-Bus session, no StatusNotifier host)
+    Unavailable,
 }
 
 /// What the tray shows: which modules run, so its menu can offer the opposite.
@@ -178,8 +180,9 @@ pub fn spawn(tx: Sender<Cmd>) -> tokio::sync::mpsc::UnboundedSender<State> {
                     Err(e) => {
                         eprintln!("lamppost: tray icon unavailable ({e}) - is the AppIndicator extension enabled?");
                         // without an icon there is nothing to click, so do not
-                        // stay behind as a process nobody can reach
-                        let _ = failed.send(Cmd::Quit);
+                        // stay behind as a process nobody can reach - but leave
+                        // an open window alone, it works without the tray
+                        let _ = failed.send(Cmd::Unavailable);
                         return;
                     }
                 };
