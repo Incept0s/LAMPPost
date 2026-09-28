@@ -41,11 +41,34 @@ packages. They keep their own licenses and are updated by `dnf`, not by us.
 | pyftpdlib (the FTP server) | `python3-pyftpdlib` | MIT |
 | aiosmtpd (the mail catcher) | `python3-aiosmtpd` | Apache License 2.0 |
 
+The optional addons use these the same way - installed by your package
+manager, never shipped by LAMPPost:
+
+| Program | Package | License |
+|---------|---------|---------|
+| PostgreSQL (lamppost-db) | `postgresql-server` | PostgreSQL License |
+| SQLite (lamppost-db) | `sqlite` | Public domain |
+| Podman (lamppost-db, for MySQL and MongoDB) | `podman` | Apache License 2.0 |
+| Node.js and npm (lamppost-node) | `nodejs`, `npm` | MIT; npm: Artistic License 2.0 |
+| Adminer (optional, for the Admin button) | `adminer` on Debian, or adminer.php from adminer.org | Apache License 2.0 or GPL-2.0 |
+
+MySQL (GPL-2.0) and MongoDB (Server Side Public License 1.0) are not
+installed or distributed by LAMPPost either: Podman downloads their official
+images from Docker Hub on your computer, under their own licences.
+LAMPPost's `addons/db/adminer/index.php` is LAMPPost's own code (MIT) that
+loads Adminer; it contains no Adminer code.
+
 ## Trademarks
 
 XAMPP and Apache Friends are registered trademarks of BitRock. Apache, Apache
 HTTP Server and Apache Tomcat are trademarks of the Apache Software
 Foundation. MySQL is a trademark of Oracle Corporation. MariaDB is a trademark
-of MariaDB Corporation Ab. LAMPPost is an independent project and is **not**
+of MariaDB Corporation Ab. PostgreSQL and Postgres are registered trademarks
+of the PostgreSQL Community Association. MongoDB is a registered trademark of
+MongoDB, Inc. SQLite is a registered trademark of Hipp, Wyrick & Company, Inc.
+Node.js is a trademark of the OpenJS Foundation. npm is a trademark of npm,
+Inc. Docker is a trademark of Docker, Inc. React is a trademark of Meta
+Platforms, Inc. Other names are trademarks of their respective owners.
+LAMPPost is an independent project and is **not**
 affiliated with, endorsed by, or derived from any of them. Their names are
 used here only to describe which software LAMPPost starts for you.
