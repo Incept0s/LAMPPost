@@ -52,6 +52,8 @@ for candidate in /usr/bin $(printf '%s\n' /usr/lib/postgresql/*/bin | sort -rV);
     [ -x "$candidate/postgres" ] && [ -x "$candidate/pg_ctl" ] && PG_BINDIR=$candidate && break
 done
 
+SQLITE_BIN=$(first_file /usr/bin/sqlite3 || true)
+
 JAVA_BIN=$(first_file /usr/bin/java || true)
 PYTHON_BIN=$(first_file /usr/bin/python3 || true)
 
@@ -66,4 +68,5 @@ fi
 
 export LAMPPOST_FAMILY APACHE_BIN APACHE_MODDIR PHPFPM_BIN PHP_BIN MARIADBD_BIN \
        MARIADB_INSTALL_DB MARIADB_CLIENT PMA_DIR PMA_CONF TOMCAT_HOME TOMCAT_CONF \
-       TOMCAT_WEBAPPS JAVA_BIN PYTHON_BIN WEB_GROUP PG_BINDIR
+       TOMCAT_WEBAPPS JAVA_BIN PYTHON_BIN WEB_GROUP PG_BINDIR \
+       SQLITE_BIN
