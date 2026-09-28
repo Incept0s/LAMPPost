@@ -102,13 +102,33 @@ lp_port_usable() {  # <port> [listening ports, one per line]
     fi
 }
 
+lp_assigned_ports() {  # the ports in every instance.ini of both addons
+    local files=()
+    shopt -s nullglob
+    files=("$PREFIX"/databases/*/instance.ini "$PREFIX"/apps/*/instance.ini)
+    shopt -u nullglob
+    [ ${#files[@]} -gt 0 ] || return 0
+    awk '{ sub(/^[ \t]+/, "") } /^port[ \t]*=/ { sub(/^port[ \t]*=[ \t]*/, ""); sub(/[ \t\r]+$/, ""); if ($0 != "") print }' "${files[@]}"
+}
+
 lp_next_port() {  # <base port>: the first usable port from there upwards
-    local port listening
-    listening=$(lp_listening_ports)
+    local port taken
+    # everything that rules a port out, gathered once: ports of other
+    # instances, LAMPPost's own and what listens right now
+    taken=$({ lp_assigned_ports; printf '%s\n' "${LP_RESERVED_PORTS[@]}"; lp_listening_ports; } | sort -un)
     for (( port = $1; port <= 65535; port++ )); do
-        lp_port_usable "$port" "$listening" >/dev/null && { echo "$port"; return 0; }
+        printf '%s\n' "$taken" | grep -qx "$port" || { echo "$port"; return 0; }
     done
     return 1
+}
+
+# Server logs are only ever appended to; at start a log over 5 MB moves to
+# <log>.1 (replacing the one before), so a long-lived instance stays small.
+lp_rotate_log() {  # <log file>
+    local size
+    size=$(stat -c %s "$1" 2>/dev/null) || return 0
+    [ "$size" -gt $(( 5 * 1024 * 1024 )) ] && mv -f "$1" "$1.1"
+    return 0
 }
 
 # --- folders ------------------------------------------------------------------

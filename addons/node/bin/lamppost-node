@@ -151,6 +151,10 @@ app_start() {
         return 1
     fi
     node=$(app_node)
+    if [ -n "$(ini_get "$INI" node)" ] && [ ! -x "$node" ]; then
+        lp_err "$NAME: \"node = $node\" in $INI is not an executable Node.js"
+        return 1
+    fi
     [ -x "$node" ] || { node_missing; return 3; }
     if [ -f "$APP_PATH/package.json" ] && [ ! -d "$APP_PATH/node_modules" ]; then
         lp_err "$NAME: its packages are not installed yet. Run: cd $APP_PATH && npm install"
@@ -162,6 +166,7 @@ app_start() {
         return 1
     fi
     mkdir -p "$DIR/logs" "$DIR/run"
+    lp_rotate_log "$DIR/logs/app.log"
     printf '\n--- %s: %s\n' "$(date '+%F %T')" "$COMMAND" >> "$DIR/logs/app.log"
     PORT=$PORT PATH="$(dirname "$node"):$PATH" setsid bash -c 'cd "$2" || exit 1; eval "$3"; exit $?' \
         lamppost-app "$DIR" "$APP_PATH" "$COMMAND" </dev/null >>"$DIR/logs/app.log" 2>&1 &

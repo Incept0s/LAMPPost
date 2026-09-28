@@ -864,33 +864,29 @@ impl App {
                 .layout(Layout::left_to_right(Align::Center)),
         );
         bar_ui.spacing_mut().item_spacing.x = 10.0;
-        logo(&mut bar_ui, height - 20.0);
-        bar_ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            ui.label(
-                RichText::new(format!("LAMPPost Control Panel v{}", env!("CARGO_PKG_VERSION")))
-                    .font(FontId::new(if look == Look::Classic { 14.0 } else { 16.0 }, theme::bold()))
-                    .color(p.text),
-            );
-            if look != Look::Classic {
-                ui.label(
-                    RichText::new("Apache · MariaDB · PHP · phpMyAdmin · FTP · Mail · Tomcat")
-                        .size(11.0)
-                        .color(p.muted),
-                );
-            }
-        });
+        // the right side first: the title and subtitle get what is left and
+        // are shortened rather than running under the status pill
         bar_ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             self.window_buttons(ui, maximized);
             if look != Look::Classic {
                 ui.add_space(8.0);
                 let running: Vec<&str> =
                     self.modules.iter().filter(|m| m.running()).map(|m| m.name).collect();
-                let text = if running.is_empty() {
+                let mut text = if running.is_empty() {
                     "All modules stopped".to_string()
                 } else {
                     format!("{} running:  {}", running.len(), running.join(", "))
                 };
+                // the addons' running servers, when there are any
+                let databases = self.db.instances.iter().filter(|i| i.running()).count();
+                let apps = self.apps.apps.iter().filter(|a| a.running()).count();
+                let plural = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+                if databases > 0 {
+                    text += &format!("  ·  {}", plural(databases, "database", "databases"));
+                }
+                if apps > 0 {
+                    text += &format!("  ·  {}", plural(apps, "app", "apps"));
+                }
                 egui::Frame::new()
                     .fill(p.accent_soft)
                     .corner_radius(egui::CornerRadius::same(13))
@@ -902,7 +898,32 @@ impl App {
                                 .color(p.accent),
                         );
                     });
+                ui.add_space(8.0);
             }
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                logo(ui, height - 20.0);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(format!("LAMPPost Control Panel v{}", env!("CARGO_PKG_VERSION")))
+                                .font(FontId::new(if look == Look::Classic { 14.0 } else { 16.0 }, theme::bold()))
+                                .color(p.text),
+                        )
+                        .truncate(),
+                    );
+                    if look != Look::Classic {
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new("Apache · MariaDB · PHP · phpMyAdmin · FTP · Mail · Tomcat")
+                                    .size(11.0)
+                                    .color(p.muted),
+                            )
+                            .truncate(),
+                        );
+                    }
+                });
+            });
         });
     }
 

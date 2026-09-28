@@ -79,6 +79,7 @@ container_run() {  # <port inside> [podman run options...]
         echo "  a container named $(container_name) belongs to $owner - not replacing it" >&2
         return 1
     fi
+    lp_rotate_log "$DIR/logs/container.log"
     podman run -d --rm --replace --name "$(container_name)" \
         --label "lamppost.dir=$DIR" \
         --userns "keep-id:uid=$CONTAINER_UID,gid=$CONTAINER_UID" \

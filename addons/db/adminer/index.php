@@ -11,7 +11,7 @@
  * MariaDB), and Adminer refuses empty passwords. So this page lets Adminer
  * log in without one - for requests from this computer only.
  *
- * lamppost-db adminer shim, revision 1
+ * lamppost-db adminer shim, revision 2
  */
 
 if (!in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true)) {
@@ -55,6 +55,7 @@ if (is_string($lamppost_name) && !isset($_GET['username']) && preg_match('/^[a-z
         [$driver, $server, $username, $db] = $login;
         $_POST['auth'] = ['driver' => $driver, 'server' => $server, 'username' => $username,
                           'password' => '', 'db' => $db];
+        $lamppost_login = true;
     }
 }
 
@@ -68,6 +69,12 @@ function adminer_object() {
         class LamppostAdminer extends LamppostAdminerBase {
             function login($login, $password) {
                 return true;
+            }
+
+            // Adminer 6 wants a form token with every login. The login above
+            // is this page's own and has none; any other keeps the check.
+            function verifyLoginToken() {
+                return empty($GLOBALS['lamppost_login']) && parent::verifyLoginToken();
             }
         }
     }

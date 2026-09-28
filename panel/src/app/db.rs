@@ -351,14 +351,20 @@ impl App {
                     ui.add_enabled(stopped, egui::Button::new("Start all").min_size(Vec2::new(86.0, 30.0))).clicked();
             });
         };
+        // the filter only means something once there are instances
+        let show_filter = !self.db.instances.is_empty();
         if one_line {
             ui.horizontal(|ui| {
-                segmented(ui, &p, &mut filter, &options, true);
+                if show_filter {
+                    segmented(ui, &p, &mut filter, &options, true);
+                }
                 actions(ui);
             });
         } else {
             ui.horizontal(|ui| {
-                segmented(ui, &p, &mut filter, &options, true);
+                if show_filter {
+                    segmented(ui, &p, &mut filter, &options, true);
+                }
             });
             ui.horizontal(|ui| actions(ui));
         }
@@ -427,8 +433,9 @@ impl App {
     }
 
     fn fixed_width(&self, compact: bool) -> f32 {
-        let columns = [W_DOT, W_STATUS, W_TYPE, W_PORT, W_AUTO, W_START, W_ADMIN, W_SHELL, W_MENU];
-        let extra = if compact { 0.0 } else { W_SIZE + W_BACKUP + 2.0 * GAP };
+        let columns = [W_DOT, W_STATUS, W_PORT, W_AUTO, W_START, W_ADMIN, W_SHELL, W_MENU];
+        // compact: type, size and last backup live in the name's tooltip
+        let extra = if compact { 0.0 } else { W_TYPE + W_SIZE + W_BACKUP + 3.0 * GAP };
         columns.iter().sum::<f32>() + columns.len() as f32 * GAP + extra
     }
 
@@ -444,7 +451,9 @@ impl App {
             head(ui, W_DOT, "");
             head(ui, name_width, "NAME");
             head(ui, W_STATUS, "STATUS");
-            head(ui, W_TYPE, "TYPE");
+            if !compact {
+                head(ui, W_TYPE, "TYPE");
+            }
             head(ui, W_PORT, "PORT");
             if !compact {
                 head(ui, W_SIZE, "SIZE");
@@ -480,7 +489,11 @@ impl App {
             text_ui.add(egui::Label::new(RichText::new(&engine).size(11.5).color(p.muted)).truncate());
             let mut tip = format!("{engine}\n{}", instance.dir.display());
             if compact {
-                tip += &format!("\nSize: {size}\nLast backup: {}", backup.clone().unwrap_or_else(|| "never".into()));
+                tip += &format!(
+                    "\nType: {}\nSize: {size}\nLast backup: {}",
+                    instance.kind.label(),
+                    backup.clone().unwrap_or_else(|| "never".into())
+                );
             }
             response.on_hover_text(tip);
 
@@ -493,9 +506,11 @@ impl App {
             cell(ui, W_STATUS, false, |ui| {
                 ui.label(RichText::new(status).font(FontId::new(12.5, theme::semibold())).color(colour));
             });
-            cell(ui, W_TYPE, false, |ui| {
-                tag(ui, instance.kind.label(), p.muted, p.card_alt);
-            });
+            if !compact {
+                cell(ui, W_TYPE, false, |ui| {
+                    tag(ui, instance.kind.label(), p.muted, p.card_alt);
+                });
+            }
 
             // the port copies the connection string
             let copied = self.db.copied.as_ref().is_some_and(|(n, at)| *n == name && at.elapsed() < Duration::from_millis(1500));
@@ -833,11 +848,11 @@ impl App {
         if RESERVED_PORTS.contains(&port) {
             return Some(format!("{port} belongs to one of LAMPPost's own modules"));
         }
-        self.db
-            .instances
-            .iter()
-            .find(|i| i.port == Some(port))
-            .map(|i| format!("{port} is already assigned to {}", i.name))
+        // databases and apps share the ports
+        let owner = self.db.instances.iter().find(|i| i.port == Some(port)).map(|i| i.name.clone()).or_else(|| {
+            self.apps.apps.iter().find(|a| a.port == Some(port)).map(|a| format!("the app {}", a.name))
+        });
+        owner.map(|owner| format!("{port} is already assigned to {owner}"))
     }
 
     fn create_database(&mut self, engine: &EngineInfo) {

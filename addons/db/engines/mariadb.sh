@@ -90,6 +90,7 @@ engine_is_running() {  # prints mariadbd's PID
 
 engine_start() {
     mariadb_settings || return 1
+    lp_rotate_log "$DIR/logs/mariadb.log"
     rm -f "$DIR/run/mysqld.sock"
     setsid "$MARIADBD_BIN" --defaults-file="$DIR/conf/my.cnf" </dev/null >/dev/null 2>&1 &
     local pid=$!

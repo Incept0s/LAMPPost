@@ -89,6 +89,7 @@ pg_same_major() {  # a cluster only runs with the major version that made it
 engine_start() {
     pg_same_major || return 1
     pg_settings || return 1
+    lp_rotate_log "$DIR/logs/postgresql.log"
     "$PG_BINDIR/pg_ctl" -D "$DIR/data" -l "$DIR/logs/postgresql.log" -w -t 30 start >/dev/null
 }
 

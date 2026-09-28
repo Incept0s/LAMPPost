@@ -30,6 +30,9 @@ behaves exactly as 1.0.
   `lamppost app list|add|start|stop|restart|status|logs|remove|node`, run with
   the distribution's Node.js after checking it against the project's Vite.
 * `./install.sh --with-db` and `--with-node` for source installs.
+* Logs of database instances and apps move to `<log>.1` at start once they
+  pass 5 MB.
+* The title bar also counts running databases and apps.
 
 ### Changed
 * `lamppost db ...` and `lamppost app ...` hand over to the addons, and say
@@ -38,6 +41,13 @@ behaves exactly as 1.0.
   existing configurations get this include once, from `lamppost db`.
 * `make lint` fails on shellcheck warnings instead of reporting them as
   "shellcheck not installed".
+
+### Fixed
+* On a desktop without a tray (no StatusNotifier host, for example GNOME
+  without the AppIndicator extension) the control panel closed itself a
+  moment after it opened.
+* A long status in the title bar no longer runs over the title in narrow
+  windows.
 
 ## [1.0] - 2026-09-26
 

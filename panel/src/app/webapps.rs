@@ -230,17 +230,19 @@ impl App {
         let mut stop_all = false;
         let stopped = self.apps.apps.iter().any(|a| !a.running() && a.busy.is_none());
         let started = self.apps.apps.iter().any(|a| a.running() && a.busy.is_none());
-        ui.horizontal(|ui| {
-            let about = match &self.apps.node {
-                Some(n) if !n.version.is_empty() => format!("Apps run with {} (Node.js {}, npm {})", n.path, n.version, n.npm_version),
-                _ => "Vite and other npm dev servers, each on its own port on 127.0.0.1".to_string(),
-            };
-            muted(ui, &p, &about);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                add = filled_button(ui, &p, look, "Add app", p.accent_btn, 100.0).clicked();
-                stop_all = ui.add_enabled(started, egui::Button::new("Stop all").min_size(Vec2::new(86.0, 30.0))).clicked();
-                start_all =
-                    ui.add_enabled(stopped, egui::Button::new("Start all").min_size(Vec2::new(86.0, 30.0))).clicked();
+        let about = match &self.apps.node {
+            Some(n) if !n.version.is_empty() => format!("Apps run with {} (Node.js {}, npm {})", n.path, n.version, n.npm_version),
+            _ => "Vite and other npm dev servers, each on its own port on 127.0.0.1".to_string(),
+        };
+        // buttons first (right to left), the line takes what is left and is
+        // shortened rather than running under them
+        ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), 32.0), Layout::right_to_left(Align::Center), |ui| {
+            add = filled_button(ui, &p, look, "Add app", p.accent_btn, 100.0).clicked();
+            stop_all = ui.add_enabled(started, egui::Button::new("Stop all").min_size(Vec2::new(86.0, 30.0))).clicked();
+            start_all = ui.add_enabled(stopped, egui::Button::new("Start all").min_size(Vec2::new(86.0, 30.0))).clicked();
+            ui.add_space(12.0);
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                ui.add(egui::Label::new(RichText::new(&about).size(12.5).color(p.muted)).truncate()).on_hover_text(&about);
             });
         });
         if add {

@@ -84,6 +84,16 @@ impl Ini {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        std::fs::write(path, out)
+        // write a copy and rename it over the file, so a reader (the addons'
+        // command line tools read instance.ini) never sees half a file; the
+        // file keeps its permissions
+        let mut temp = path.as_os_str().to_owned();
+        temp.push(".tmp");
+        let temp = std::path::PathBuf::from(temp);
+        std::fs::write(&temp, out)?;
+        if let Ok(meta) = std::fs::metadata(path) {
+            let _ = std::fs::set_permissions(&temp, meta.permissions());
+        }
+        std::fs::rename(&temp, path)
     }
 }
