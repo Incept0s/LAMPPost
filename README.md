@@ -172,7 +172,9 @@ accepted as aliases.
     distro.sh                    where this system keeps Apache, PHP, MariaDB
     addons/db, addons/node       the addons, when installed
     databases/<name>/            one folder per database instance (lamppost-db)
+    htdocs/adminer/              LAMPPost's Adminer page (lamppost-db)
     apps/<name>/                 one folder per registered app (lamppost-node)
+    node/                        extra Node.js versions and the default (lamppost-node)
 ```
 
 The layout follows XAMPP's, so tutorials that say "put it in `htdocs`" work
@@ -349,7 +351,6 @@ configured for convenience, not for the open internet:
   (`net.ipv4.ip_unprivileged_port_start = 21`), so LAMPPost can use port 80
   without root. This also lets any other program of any user bind those ports.
   `./uninstall.sh` puts the limit back to 1024.
-
 * The addons follow the same rule: database instances and apps listen on
   `127.0.0.1` only, and their databases have no passwords either. The Adminer
   page at `/adminer/` answers requests from this computer only.
@@ -374,6 +375,20 @@ once.
 
 **The tray icon is missing on GNOME.** Install the AppIndicator extension
 linked under [Requirements](#requirements).
+
+**Admin says Adminer is not installed.** Debian and Ubuntu: `sudo apt install
+adminer`. Fedora does not package it: save `adminer.php` from
+[adminer.org](https://www.adminer.org/) as `/opt/lamppost/htdocs/adminer/adminer.php`.
+For PostgreSQL, PHP also needs `php-pgsql`; restart Apache afterwards.
+
+**A MySQL or MongoDB instance fails with "are all the IDs mapped in the user
+namespace?"** Rootless Podman needs sub-IDs for your user. They exist for
+users created normally; check with `grep "^$USER:" /etc/subuid`.
+
+**An app will not start: "Vite … needs Node.js …".** The project's Vite is
+newer than its Node.js. Install a newer version with **Node.js…** in the Apps
+tab and choose it for the app (its menu, **Node.js version…**) or make it the
+default.
 
 **XAMPP and LAMPPost at the same time.** They use the same ports, so only one
 can run at a time. Both can stay installed.
@@ -408,7 +423,7 @@ Version 2.0: the lamppost-db and lamppost-node addons.
 
 | | |
 |---|---|
-| Tested | Fedora 44 (daily use); Debian 13 install, start and on-demand package install in a container before release. Addons: every engine and a fresh Vite React app on Fedora 44 |
+| Tested | Fedora 44 (daily use); Debian 13 install, start and on-demand package install in a container before release. Addons: every engine, backup and restore, and new Vite apps on Fedora 44; the addon packages on Debian 13, including Adminer and phpMyAdmin |
 | Should work | RHEL-family and Ubuntu 24.04+, same package layout |
 | Packages | RPM, DEB and AppImage, built and linted by CI for every tagged release |
 | Not planned | Flatpak (a sandbox cannot control host services), Windows, macOS |

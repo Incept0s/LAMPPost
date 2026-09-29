@@ -1252,6 +1252,9 @@ impl App {
     }
 }
 
+/// A row of the Help dialog's tables: name, what it is, ports.
+type HelpRow = (&'static str, &'static str, &'static str);
+
 /// Maximised or fullscreen: the window touches the screen edges.
 fn edge_to_edge(ctx: &egui::Context) -> bool {
     ctx.input(|i| {
@@ -1927,27 +1930,45 @@ impl App {
                 ("Mail Catcher", "aiosmtpd, saves mail to mailoutput/", "25"),
                 ("Tomcat", "Apache Tomcat", "8080, 8005"),
             ];
-            for (index, (name, what, ports)) in rows.iter().enumerate() {
-                let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 30.0), egui::Sense::hover());
-                if index % 2 == 1 {
-                    ui.painter().rect_filled(row, egui::CornerRadius::same(6), p.card_alt);
+            // the installed addons, in the same table style under their own caption
+            let mut addon_rows: Vec<HelpRow> = Vec::new();
+            if app.db.addon == crate::addons::Addon::Ready {
+                addon_rows.push(("Databases", "PostgreSQL, SQLite, MariaDB; MySQL, MongoDB in Podman", "from 3307"));
+            }
+            if app.apps.addon == crate::addons::Addon::Ready {
+                addon_rows.push(("Apps", "Vite and npm dev servers, Node.js versions", "from 5173"));
+            }
+            let tables: Vec<(&str, Vec<HelpRow>)> = if addon_rows.is_empty() {
+                vec![("", rows.to_vec())]
+            } else {
+                vec![("", rows.to_vec()), ("ADDONS", addon_rows)]
+            };
+            for (caption, rows) in tables {
+                if !caption.is_empty() {
+                    section(ui, &p, caption);
                 }
-                let mut line = ui.new_child(
-                    egui::UiBuilder::new()
-                        .max_rect(row.shrink2(Vec2::new(10.0, 0.0)))
-                        .layout(Layout::left_to_right(Align::Center)),
-                );
-                line.spacing_mut().item_spacing.x = 8.0;
-                let ui = &mut line;
-                cell(ui, width(0), false, |ui| {
-                    ui.label(RichText::new(*name).font(FontId::new(13.5, theme::semibold())).color(p.text));
-                });
-                cell(ui, width(1), false, |ui| {
-                    ui.label(RichText::new(*what).color(p.muted));
-                });
-                cell(ui, width(2) - 20.0, true, |ui| {
-                    ui.label(RichText::new(*ports).font(mono.clone()).color(p.text));
-                });
+                for (index, (name, what, ports)) in rows.iter().enumerate() {
+                    let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 30.0), egui::Sense::hover());
+                    if index % 2 == 1 {
+                        ui.painter().rect_filled(row, egui::CornerRadius::same(6), p.card_alt);
+                    }
+                    let mut line = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(row.shrink2(Vec2::new(10.0, 0.0)))
+                            .layout(Layout::left_to_right(Align::Center)),
+                    );
+                    line.spacing_mut().item_spacing.x = 8.0;
+                    let ui = &mut line;
+                    cell(ui, width(0), false, |ui| {
+                        ui.label(RichText::new(*name).font(FontId::new(13.5, theme::semibold())).color(p.text));
+                    });
+                    cell(ui, width(1), false, |ui| {
+                        ui.label(RichText::new(*what).color(p.muted));
+                    });
+                    cell(ui, width(2) - 20.0, true, |ui| {
+                        ui.label(RichText::new(*ports).font(mono.clone()).color(p.text));
+                    });
+                }
             }
 
             section(ui, &p, "COMMAND LINE");
@@ -1955,10 +1976,10 @@ impl App {
             let lamppost = settings::path("lamppost").display().to_string();
             let mut lines = vec![format!("{lamppost} start|stop|restart|status|missing|install")];
             if app.db.addon == crate::addons::Addon::Ready {
-                lines.push(format!("{lamppost} db list|create|start|stop|backup|remove|shell"));
+                lines.push(format!("{lamppost} db list|create|start|stop|backup|restore|remove|shell"));
             }
             if app.apps.addon == crate::addons::Addon::Ready {
-                lines.push(format!("{lamppost} app list|add|start|stop|logs|remove"));
+                lines.push(format!("{lamppost} app list|new|add|start|stop|install|logs|nodes|remove"));
             }
             for line in lines {
                 ui.horizontal(|ui| {

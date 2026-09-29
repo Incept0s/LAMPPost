@@ -41,6 +41,9 @@ PURGE=0
 if [ -x "$PREFIX/lamppost" ]; then
     say "Stopping all LAMPPost modules"
     "$PREFIX/lamppost" stop all || true
+    # the addons' servers: database instances (and their containers) and apps
+    [ -e "$PREFIX/addons/db" ] && { "$PREFIX/lamppost" db stop || true; }
+    [ -e "$PREFIX/addons/node" ] && { "$PREFIX/lamppost" app stop || true; }
 fi
 # the control panel window and its tray icon
 pkill -f "^$PREFIX/lamppost-control" 2>/dev/null || true

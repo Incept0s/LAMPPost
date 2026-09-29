@@ -4,21 +4,22 @@
 # run as "lamppost app"
 #
 #   lamppost app list                           all apps in a table
+#   lamppost app new <name> --template <t> [--in <folder>] [--port N] [--node <id>] [--autostart]
+#                                               a new Vite project, installed and added
 #   lamppost app add <name> --path <dir> [--port N] [--command "..."] [--node <id>] [--autostart]
 #   lamppost app start|stop|restart [name...]   no name: every app
 #   lamppost app status [name]                  state as INI, for scripts
 #   lamppost app logs <name>                    follow its output (Ctrl+C ends)
+#   lamppost app install <name> [--dev] [package...]
+#                                               npm install in the app's project
 #   lamppost app remove <name>                  unregister; the project is not touched
-#   lamppost app node                           the Node.js and npm in use (INI)
+#
 #   lamppost app nodes [--installed]            Node.js versions: installed, available (INI)
 #   lamppost app node-install <distro-24|26|v26.1.0>  from the distribution or nodejs.org
 #   lamppost app node-remove <v26.1.0>          a nodejs.org version no app uses
-#   lamppost app use-node <name> <id|default>   which Node.js an app runs with
 #   lamppost app default-node [<id>]            show or change the default Node.js
-#   lamppost app install <name> [--dev] [package...]
-#                                               npm install in the app's project
-#   lamppost app new <name> --template <t> [--in <folder>] [--port N] [--node <id>] [--autostart]
-#                                               a new Vite project, installed and added
+#   lamppost app use-node <name> <id|default>   one app's Node.js ("default": follow it)
+#   lamppost app node                           the default Node.js and its npm (INI)
 #
 # Each app is registered in /opt/lamppost/apps/<name>/ and runs as your user
 # on 127.0.0.1, from its own project folder.
@@ -45,7 +46,7 @@ DEFAULT_COMMAND='npm run dev -- --host 127.0.0.1 --port $PORT --strictPort'
 . "$PREFIX/addon-lib.sh"
 
 usage() {
-    sed -n '3,24p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '3,25p' "$0" | sed 's/^# \{0,1\}//'
     exit 2
 }
 

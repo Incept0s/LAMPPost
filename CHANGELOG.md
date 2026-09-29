@@ -45,6 +45,9 @@ behaves exactly as 1.0.
   `npm install` - `lamppost app install`. Only registry package names are
   accepted.
 * `./install.sh --with-db` and `--with-node` for source installs.
+* The web dashboard (`http://localhost/`) and the Help dialog also list the
+  addons: database instances with engine, version and port, apps with their
+  address.
 * Restore: "Restore a backup…" in an instance's menu and `lamppost db
   restore <name> [file]` for all five engines; the current state is backed
   up first, so every restore can be undone.
@@ -61,6 +64,8 @@ behaves exactly as 1.0.
   "shellcheck not installed".
 
 ### Fixed
+* `uninstall.sh` also stops the addons' database instances (and their
+  containers) and apps, instead of leaving them running.
 * On a desktop without a tray (no StatusNotifier host, for example GNOME
   without the AppIndicator extension) the control panel closed itself a
   moment after it opened.

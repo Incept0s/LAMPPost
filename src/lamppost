@@ -9,7 +9,7 @@
 #   lamppost missing [module...]  list distribution packages a module still needs
 #   lamppost install [module...]  install them (asks for the password once)
 #   lamppost db ...               database instances (lamppost-db addon)
-#   lamppost app ...              Node/Vite apps (lamppost-node addon)
+#   lamppost app ...              Vite and npm dev servers (lamppost-node addon)
 #
 # Modules: apache mariadb ftp mail tomcat all
 # Everything runs as your user - no password needed. Ports below 1024 are

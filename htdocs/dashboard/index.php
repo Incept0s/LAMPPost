@@ -24,6 +24,24 @@ function phpmyadmin_version(): string {
     return 'installed';
 }
 
+/** The addons' instances: [name => instance.ini values] from <root>/<name>/. */
+function lamppost_instances(string $root): array {
+    $found = [];
+    foreach (glob("$root/*/instance.ini") ?: [] as $file) {
+        $name = basename(dirname($file));
+        if (!preg_match('/^[a-z][a-z0-9-]{1,30}$/', $name)) continue;
+        $ini = @parse_ini_file($file, false, INI_SCANNER_RAW);
+        if (is_array($ini)) $found[$name] = $ini;
+    }
+    ksort($found);
+    return $found;
+}
+
+$engines = ['postgresql' => 'PostgreSQL', 'sqlite' => 'SQLite', 'mariadb' => 'MariaDB',
+            'mysql' => 'MySQL', 'mongodb' => 'MongoDB'];
+$databases = is_dir('/opt/lamppost/addons/db') ? lamppost_instances('/opt/lamppost/databases') : null;
+$apps = is_dir('/opt/lamppost/addons/node') ? lamppost_instances('/opt/lamppost/apps') : null;
+
 $apache = $_SERVER['SERVER_SOFTWARE'] ?? 'Apache';
 $rows = [
     ['Apache',     $apache,                 true],
@@ -65,6 +83,8 @@ $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES);
   .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
   .on { background: #2eaa4a; } .off { background: #bbb; }
   code { background: #f1f1f1; padding: 1px 5px; border-radius: 3px; }
+  .muted { color: #777; }
+  a.app { color: var(--orange); }
   footer { text-align: center; color: #777; font-size: .85rem; padding: 0 20px 30px; }
 </style>
 </head>
@@ -96,6 +116,46 @@ $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES);
       <?php endforeach; ?>
     </table>
   </div>
+  <?php if ($databases !== null): ?>
+  <div class="card">
+    <h2>Databases</h2>
+    <?php if (!$databases): ?>
+    <p class="muted">No database instances yet - create one in the control panel's Databases tab.</p>
+    <?php else: ?>
+    <table>
+      <?php foreach ($databases as $name => $db):
+          $engine = $engines[$db['engine'] ?? ''] ?? ($db['engine'] ?? '');
+          $port = (int)($db['port'] ?? 0);
+          $file = ($db['kind'] ?? '') === 'file';
+          $up = $file || ($port && port_open($port)); ?>
+      <tr><td><span class="dot <?= $up ? 'on' : 'off' ?>"></span><?= $h($name) ?></td>
+          <td><?= $h(trim($engine . ' ' . ($db['version'] ?? ''))) ?>
+              <?= $file ? '<span class="muted">- a file, no server</span>'
+                        : '<span class="muted">- 127.0.0.1:' . $port . ($up ? '' : ', stopped') . '</span>' ?></td></tr>
+      <?php endforeach; ?>
+    </table>
+    <?php endif; ?>
+  </div>
+  <?php endif; ?>
+  <?php if ($apps !== null): ?>
+  <div class="card">
+    <h2>Apps</h2>
+    <?php if (!$apps): ?>
+    <p class="muted">No apps yet - start one with New app in the control panel's Apps tab.</p>
+    <?php else: ?>
+    <table>
+      <?php foreach ($apps as $name => $app):
+          $port = (int)($app['port'] ?? 0);
+          $up = $port && port_open($port);
+          $url = "http://127.0.0.1:$port/"; ?>
+      <tr><td><span class="dot <?= $up ? 'on' : 'off' ?>"></span><?= $h($name) ?></td>
+          <td><?= $up ? '<a class="app" href="' . $h($url) . '">' . $h($url) . '</a>' : '<span class="muted">stopped</span>' ?>
+              <span class="muted">- <?= $h($app['path'] ?? '') ?></span></td></tr>
+      <?php endforeach; ?>
+    </table>
+    <?php endif; ?>
+  </div>
+  <?php endif; ?>
   <div class="card">
     <h2>Where is what?</h2>
     <table>
