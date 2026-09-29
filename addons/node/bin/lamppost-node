@@ -10,6 +10,10 @@
 #   lamppost app logs <name>                    follow its output (Ctrl+C ends)
 #   lamppost app remove <name>                  unregister; the project is not touched
 #   lamppost app node                           the Node.js and npm in use (INI)
+#   lamppost app install <name> [--dev] [package...]
+#                                               npm install in the app's project
+#   lamppost app new <name> --template <t> [--in <folder>] [--port N] [--autostart]
+#                                               a new Vite project, installed and added
 #
 # Each app is registered in /opt/lamppost/apps/<name>/ and runs as your user
 # on 127.0.0.1, from its own project folder.
@@ -36,7 +40,7 @@ DEFAULT_COMMAND='npm run dev -- --host 127.0.0.1 --port $PORT --strictPort'
 . "$PREFIX/addon-lib.sh"
 
 usage() {
-    sed -n '3,15p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '3,19p' "$0" | sed 's/^# \{0,1\}//'
     exit 2
 }
 
@@ -346,6 +350,104 @@ cmd_node() {
     echo "next_port = $(lp_next_port "$BASE_PORT")"
 }
 
+# --- packages and new projects ---------------------------------------------------
+# npm runs with the same Node.js as the apps, and without colours (the panel
+# shows its output as plain text).
+npm_run() {  # <node binary> <npm arguments...>
+    local node=$1
+    shift
+    NO_COLOR=1 FORCE_COLOR=0 npm_config_color=false npm_config_fund=false npm_config_audit=false \
+        npm_config_update_notifier=false PATH="$(dirname "$node"):$PATH" npm "$@" </dev/null
+}
+
+# npm's summary ("added 8 packages in 4s") on success, all of its output
+# when it fails - not the next steps create-vite suggests, LAMPPost does them
+npm_quiet() {  # <what failed> <node binary> <npm arguments...>
+    local what=$1 out
+    shift
+    if out=$(npm_run "$@" 2>&1); then
+        printf '%s\n' "$out" | grep -E '^(added|removed|changed|up to date)' | tail -n1
+        return 0
+    fi
+    printf '%s\n' "$out" | grep -v '^\s*$' | tail -n 15 >&2
+    lp_err "$what"
+    return 1
+}
+
+# Only registry packages: a name (react, @tanstack/react-query), optionally
+# with a version or tag after "@". No options, paths, URLs or git sources.
+valid_package() {
+    [[ "$1" =~ ^(@[a-z0-9][a-z0-9._~-]*/)?[a-z0-9][a-z0-9._~-]*(@[A-Za-z0-9._~^\<\>=*|+-]+)?$ ]]
+}
+
+cmd_install() {
+    local dev=0 packages=() p node
+    [ $# -ge 1 ] || usage
+    use_app "$1" || exit $?
+    shift
+    for p in "$@"; do
+        case "$p" in
+            --dev|-D) dev=1 ;;
+            *) valid_package "$p" || { lp_err "'$p' is not a package name (examples: react-router, @tanstack/react-query, vite@7)"; exit 2; }
+               packages+=("$p") ;;
+        esac
+    done
+    [ -f "$APP_PATH/package.json" ] || { lp_err "$APP_PATH has no package.json"; exit 1; }
+    node=$(app_node)
+    [ -x "$node" ] && [ -x "$(dirname "$node")/npm" ] || { node_missing; exit 3; }
+    if [ ${#packages[@]} -eq 0 ]; then
+        echo "Installing the packages of $NAME..."
+        (cd "$APP_PATH" && npm_quiet "npm install failed in $APP_PATH" "$node" install) || exit 1
+    elif [ $dev -eq 1 ]; then
+        echo "Adding ${packages[*]} to $NAME (development)..."
+        (cd "$APP_PATH" && npm_quiet "npm could not install ${packages[*]}" "$node" install --save-dev -- "${packages[@]}") || exit 1
+    else
+        echo "Adding ${packages[*]} to $NAME..."
+        (cd "$APP_PATH" && npm_quiet "npm could not install ${packages[*]}" "$node" install -- "${packages[@]}") || exit 1
+    fi
+    echo "Done: ${packages[*]:-the packages in package.json} installed in $APP_PATH"
+}
+
+# The templates of "npm create vite" that LAMPPost offers
+TEMPLATES=(react react-ts react-swc react-swc-ts vue vue-ts svelte svelte-ts
+           preact preact-ts solid solid-ts lit lit-ts vanilla vanilla-ts)
+
+cmd_new() {
+    local name="" template="" parent=$PWD port="" autostart=() node dir
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --template) template=${2:-}; shift 2 || usage ;;
+            --template=*) template=${1#*=}; shift ;;
+            --in) parent=${2:-}; shift 2 || usage ;;
+            --in=*) parent=${1#*=}; shift ;;
+            --port) port=${2:-}; shift 2 || usage ;;
+            --port=*) port=${1#*=}; shift ;;
+            --autostart) autostart=(--autostart); shift ;;
+            -*) lp_err "unknown option $1"; exit 2 ;;
+            *) [ -z "$name" ] || usage; name=$1; shift ;;
+        esac
+    done
+    [ -n "$name" ] && [ -n "$template" ] || usage
+    lp_valid_name "$name" || { lp_err "invalid name '$name': 2-31 characters, a-z, 0-9 and '-', starting with a letter"; exit 2; }
+    printf '%s\n' "${TEMPLATES[@]}" | grep -qx -- "$template" ||
+        { lp_err "unknown template '$template' (templates: ${TEMPLATES[*]})"; exit 2; }
+    [ ! -e "$ROOT/$name" ] || { lp_err "an app named '$name' already exists"; exit 1; }
+    mkdir -p "$parent" || exit 1
+    parent=$(cd -- "$parent" && pwd)
+    dir=$parent/$name
+    [ ! -e "$dir" ] || { lp_err "$dir exists already - LAMPPost does not overwrite folders"; exit 1; }
+    node=${NODE_BIN:-}
+    [ -x "$node" ] && [ -x "${NPM_BIN:-}" ] || { node_missing; exit 3; }
+
+    echo "Creating $dir from the Vite template '$template' (downloads from the npm registry)..."
+    (cd "$parent" && npm_quiet "npm create vite failed" "$node" create -y vite@latest "$name" -- --template "$template" --no-interactive) ||
+        exit 1
+    [ -f "$dir/package.json" ] || { lp_err "npm create vite did not create $dir"; exit 1; }
+    echo "Installing its packages..."
+    (cd "$dir" && npm_quiet "npm install failed in $dir" "$node" install) || exit 1
+    cmd_add "$name" --path "$dir" ${port:+--port "$port"} "${autostart[@]}"
+}
+
 cmd=${1:-}
 shift || true
 case "$cmd" in
@@ -358,5 +460,7 @@ case "$cmd" in
     logs)    cmd_logs "$@" ;;
     remove)  cmd_remove "$@" ;;
     node)    [ $# -eq 0 ] || usage; cmd_node ;;
+    install) cmd_install "$@" ;;
+    new)     cmd_new "$@" ;;
     *)       usage ;;
 esac

@@ -248,20 +248,33 @@ Podman downloads them from Docker Hub under their own licences.
 
 ## Apps addon
 
-`lamppost-node` adds an **Apps** tab and `lamppost app`: register a project
-folder once, then start and stop its dev server next to the rest of the stack.
+`lamppost-node` adds an **Apps** tab and `lamppost app`: start a new Vite
+project or register one you have, then start and stop its dev server next to
+the rest of the stack - no terminal needed.
 
 <div align="center">
 <img src="docs/screenshots/apps.png" width="780" alt="The Apps tab">
 </div>
 
+* **New app** creates a project from a Vite template (React, Vue, Svelte,
+  Preact, Solid, Lit or plain JavaScript, each also with TypeScript), installs
+  its packages and adds it, ready to start.
+* **Add packages…** in an app's menu installs npm packages into it: type
+  `react-router @tanstack/react-query` and press Install. **Install packages**
+  runs a plain `npm install`, for example for a project you just cloned.
+
 ```bash
-npm create vite@latest shop -- --template react && (cd shop && npm install)
-/opt/lamppost/lamppost app add shop --path ./shop          # next free port from 5173
-/opt/lamppost/lamppost app start shop                      # http://127.0.0.1:5173/
-/opt/lamppost/lamppost app logs shop                       # follow its output
-/opt/lamppost/lamppost app remove shop                     # unregister; the project stays as it is
+/opt/lamppost/lamppost app new shop --template react --in ~/projects   # create, install, add
+/opt/lamppost/lamppost app add blog --path ~/projects/blog             # or register an existing one
+/opt/lamppost/lamppost app install shop react-router                   # add a package (--dev for dev tools)
+/opt/lamppost/lamppost app start shop                                  # http://127.0.0.1:5173/
+/opt/lamppost/lamppost app logs shop                                   # follow its output
+/opt/lamppost/lamppost app remove shop                                 # unregister; the project stays as it is
 ```
+
+* Package names are checked before npm sees them: a name (`react`), a scoped
+  name (`@tanstack/react-query`) and a version (`react-router@7`) are fine;
+  options, paths, URLs and git sources are refused.
 
 * The command is `npm run dev -- --host 127.0.0.1 --port $PORT --strictPort`
   unless you give `--command`; `$PORT` is the app's port from `instance.ini`.

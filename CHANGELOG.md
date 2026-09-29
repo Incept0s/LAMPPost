@@ -29,6 +29,12 @@ behaves exactly as 1.0.
 * **lamppost-node** and an **Apps** tab: Vite and other npm dev servers,
   `lamppost app list|add|start|stop|restart|status|logs|remove|node`, run with
   the distribution's Node.js after checking it against the project's Vite.
+* New app: a Vite project from a template (React, Vue, Svelte, Preact, Solid,
+  Lit, plain; each with TypeScript too), installed and added in one step -
+  `lamppost app new`.
+* Add packages: npm packages into an app from a text field, or a plain
+  `npm install` - `lamppost app install`. Only registry package names are
+  accepted.
 * `./install.sh --with-db` and `--with-node` for source installs.
 * Logs of database instances and apps move to `<log>.1` at start once they
   pass 5 MB.

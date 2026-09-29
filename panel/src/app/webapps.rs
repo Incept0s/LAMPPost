@@ -35,9 +35,56 @@ pub(super) struct AppsState {
     node: Option<NodeInfo>,
     node_asked: bool,
     add: AddApp,
+    new: NewApp,
+    packages: Packages,
     remove: String,
     copied: Option<(String, Instant)>,
     autostarted: bool,
+}
+
+/// The templates of "npm create vite" that lamppost-node offers.
+const TEMPLATES: [(&str, &str); 16] = [
+    ("react", "React"),
+    ("react-ts", "React + TypeScript"),
+    ("react-swc", "React (SWC)"),
+    ("react-swc-ts", "React (SWC) + TypeScript"),
+    ("vue", "Vue"),
+    ("vue-ts", "Vue + TypeScript"),
+    ("svelte", "Svelte"),
+    ("svelte-ts", "Svelte + TypeScript"),
+    ("preact", "Preact"),
+    ("preact-ts", "Preact + TypeScript"),
+    ("solid", "Solid"),
+    ("solid-ts", "Solid + TypeScript"),
+    ("lit", "Lit"),
+    ("lit-ts", "Lit + TypeScript"),
+    ("vanilla", "Plain JavaScript"),
+    ("vanilla-ts", "Plain TypeScript"),
+];
+
+/// "New app": a Vite project from a template, installed and registered.
+#[derive(Default)]
+struct NewApp {
+    name: String,
+    template: usize,
+    parent: String,
+    port: String,
+    autostart: bool,
+    start: bool,
+    creating: bool,
+    error: String,
+    focus: bool,
+}
+
+/// "Add packages": npm install in one app's project.
+#[derive(Default)]
+struct Packages {
+    app: String,
+    text: String,
+    dev: bool,
+    installing: bool,
+    error: String,
+    focus: bool,
 }
 
 #[derive(Default)]
@@ -60,6 +107,8 @@ impl AppsState {
             node: None,
             node_asked: false,
             add: AddApp::default(),
+            new: NewApp::default(),
+            packages: Packages::default(),
             remove: String::new(),
             copied: None,
             autostarted: false,
@@ -75,6 +124,8 @@ enum RowAction {
     Autostart(String, bool),
     Folder(String),
     Remove(String),
+    Packages(String),
+    NpmInstall(String),
 }
 
 impl App {
@@ -121,6 +172,7 @@ impl App {
             "start" => Some("Starting"),
             "stop" => Some("Stopping"),
             "remove" => Some("Removing"),
+            "install" => Some("Installing"),
             _ => None,
         };
         if let Some(label) = label {
@@ -146,14 +198,20 @@ impl App {
 
     pub(super) fn apps_finished(&mut self, args: Vec<String>, code: i32, output: String) {
         let verb = args.get(1).map(String::as_str).unwrap_or("");
+        // start/stop take several apps; the rest one app, then other arguments
+        // (package names like react-router look like app names too)
+        let several = matches!(verb, "start" | "stop" | "restart");
         let names: Vec<String> = args
             .iter()
             .skip(2)
+            .take(if several { usize::MAX } else { 1 })
             .take_while(|a| !a.starts_with("--"))
             .filter(|a| databases::valid_name(a))
             .cloned()
             .collect();
         let source = if names.len() == 1 { names[0].clone() } else { "apps".to_string() };
+        // a new app starts once its creation is in the log
+        let mut start_after: Option<String> = None;
         match verb {
             "node" => {
                 if code == 0 {
@@ -169,6 +227,29 @@ impl App {
                     self.apps.node = Some(node);
                 }
                 return;
+            }
+            "install" => {
+                self.apps.packages.installing = false;
+                if code == 0 {
+                    if self.dialog == Dialog::AppPackages {
+                        self.dialog = Dialog::None;
+                    }
+                } else {
+                    self.apps.packages.error = output.trim().to_string();
+                }
+            }
+            "new" => {
+                self.apps.new.creating = false;
+                if code == 0 {
+                    if self.dialog == Dialog::NewApp {
+                        self.dialog = Dialog::None;
+                    }
+                    if self.apps.new.start {
+                        start_after = names.first().cloned();
+                    }
+                } else {
+                    self.apps.new.error = output.trim().to_string();
+                }
             }
             "add" => {
                 self.apps.add.adding = false;
@@ -199,6 +280,9 @@ impl App {
             }
         }
         self.poll_faster();
+        if let Some(name) = start_after {
+            self.app_run("start", vec![name], Vec::new());
+        }
     }
 
     fn open_add_app(&mut self) {
@@ -226,6 +310,7 @@ impl App {
         });
 
         let mut add = false;
+        let mut new = false;
         let mut start_all = false;
         let mut stop_all = false;
         let stopped = self.apps.apps.iter().any(|a| !a.running() && a.busy.is_none());
@@ -237,7 +322,11 @@ impl App {
         // buttons first (right to left), the line takes what is left and is
         // shortened rather than running under them
         ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), 32.0), Layout::right_to_left(Align::Center), |ui| {
-            add = filled_button(ui, &p, look, "Add app", p.accent_btn, 100.0).clicked();
+            new = filled_button(ui, &p, look, "New app", p.accent_btn, 96.0).clicked();
+            add = ui
+                .add(egui::Button::new("Add existing").min_size(Vec2::new(104.0, 30.0)))
+                .on_hover_text("Register a project folder you already have")
+                .clicked();
             stop_all = ui.add_enabled(started, egui::Button::new("Stop all").min_size(Vec2::new(86.0, 30.0))).clicked();
             start_all = ui.add_enabled(stopped, egui::Button::new("Start all").min_size(Vec2::new(86.0, 30.0))).clicked();
             ui.add_space(12.0);
@@ -247,6 +336,9 @@ impl App {
         });
         if add {
             self.open_add_app();
+        }
+        if new {
+            self.open_new_app();
         }
         if start_all {
             self.app_run("start", Vec::new(), Vec::new());
@@ -266,9 +358,9 @@ impl App {
                 ui.vertical_centered(|ui| {
                     ui.label(RichText::new("No apps yet").font(FontId::new(16.0, theme::bold())).color(p.text));
                     ui.add_space(4.0);
-                    muted(ui, &p, "Add a project folder with Add app, or on the command line:");
+                    muted(ui, &p, "Start a new one with New app, add a project folder with Add existing, or on the command line:");
                     ui.label(
-                        RichText::new("lamppost app add shop --path ~/projects/shop")
+                        RichText::new("lamppost app new shop --template react --in ~/projects")
                             .font(FontId::monospace(12.5))
                             .color(p.text),
                     );
@@ -385,6 +477,19 @@ impl App {
             }
             egui::Popup::menu(&menu).show(|ui| {
                 ui.set_min_width(180.0);
+                if ui.add_enabled(busy.is_none(), egui::Button::new("Add packages…")).clicked() {
+                    actions.push(RowAction::Packages(name.clone()));
+                    ui.close();
+                }
+                if ui
+                    .add_enabled(busy.is_none(), egui::Button::new("Install packages (npm install)"))
+                    .on_hover_text("Installs everything its package.json lists")
+                    .clicked()
+                {
+                    actions.push(RowAction::NpmInstall(name.clone()));
+                    ui.close();
+                }
+                ui.separator();
                 if ui.button("Open project folder").clicked() {
                     actions.push(RowAction::Folder(name.clone()));
                     ui.close();
@@ -447,6 +552,11 @@ impl App {
                 self.apps.remove = name;
                 self.dialog = Dialog::RemoveApp;
             }
+            RowAction::Packages(name) => {
+                self.apps.packages = Packages { app: name, focus: true, ..Packages::default() };
+                self.dialog = Dialog::AppPackages;
+            }
+            RowAction::NpmInstall(name) => self.app_run("install", vec![name], Vec::new()),
         }
     }
 
@@ -645,6 +755,290 @@ impl App {
                 }
             });
         });
+    }
+}
+
+impl App {
+    fn open_new_app(&mut self) {
+        let home = std::env::var("HOME").unwrap_or_default();
+        let port = self.apps.node.as_ref().and_then(|n| n.next_port).map(|p| p.to_string()).unwrap_or_default();
+        self.apps.new = NewApp { parent: format!("{home}/projects"), port, focus: true, start: true, ..NewApp::default() };
+        self.dialog = Dialog::NewApp;
+        self.app_run("node", Vec::new(), Vec::new());
+    }
+
+    pub(super) fn new_app_dialog(&mut self, ctx: &egui::Context) {
+        self.modal(ctx, "new-app", 560.0, |app, ui| {
+            let (p, look) = (app.palette, app.look);
+            heading(ui, &p, "New app");
+            muted(ui, &p, "A new Vite project from a template: downloaded, installed and added, ready to start.");
+            ui.spacing_mut().item_spacing.y = 6.0;
+            let busy = app.apps.new.creating;
+
+            section(ui, &p, "NAME");
+            let edit = ui.add_enabled(
+                !busy,
+                egui::TextEdit::singleline(&mut app.apps.new.name).hint_text("for example dashboard").desired_width(f32::INFINITY),
+            );
+            if app.apps.new.focus {
+                edit.request_focus();
+                app.apps.new.focus = false;
+            }
+            if edit.changed() {
+                app.apps.new.name = app.apps.new.name.to_lowercase().replace(' ', "-");
+                app.apps.new.error.clear();
+            }
+            let name = app.apps.new.name.clone();
+            let folder = format!("{}/{}", expand_home(app.apps.new.parent.trim()).trim_end_matches('/'), name);
+            let name_problem = if name.is_empty() {
+                None
+            } else if !databases::valid_name(&name) {
+                Some("2-31 characters: a-z, 0-9 and \"-\", starting with a letter".to_string())
+            } else if apps::root().join(&name).exists() {
+                Some("An app with this name already exists".to_string())
+            } else if std::path::Path::new(&folder).exists() {
+                Some(format!("{folder} exists already"))
+            } else {
+                None
+            };
+            if let Some(problem) = &name_problem {
+                ui.label(RichText::new(problem).size(12.0).color(p.red));
+            }
+
+            section(ui, &p, "FRAMEWORK");
+            ui.add_enabled_ui(!busy, |ui| {
+                egui::ComboBox::from_id_salt("new-app-template")
+                    .width(260.0)
+                    .selected_text(TEMPLATES[app.apps.new.template].1)
+                    .show_ui(ui, |ui| {
+                        for (index, (_, label)) in TEMPLATES.iter().enumerate() {
+                            ui.selectable_value(&mut app.apps.new.template, index, *label);
+                        }
+                    });
+            });
+
+            section(ui, &p, "CREATE IN");
+            ui.horizontal(|ui| {
+                ui.add_enabled(
+                    !busy,
+                    egui::TextEdit::singleline(&mut app.apps.new.parent).desired_width(ui.available_width() - 100.0),
+                );
+                let pickers = which("zenity").is_some() || which("kdialog").is_some();
+                if ui.add_enabled(pickers && !busy, egui::Button::new("Browse…").min_size(Vec2::new(90.0, 28.0))).clicked()
+                    && let Some(chosen) = pick_folder()
+                {
+                    app.apps.new.parent = chosen;
+                }
+            });
+            muted(ui, &p, &format!("The project: {}", if name.is_empty() { "<name>".to_string() } else { folder.clone() }));
+
+            section(ui, &p, "PORT AND OPTIONS");
+            ui.horizontal(|ui| {
+                ui.add_enabled(
+                    !busy,
+                    egui::TextEdit::singleline(&mut app.apps.new.port).desired_width(80.0).font(FontId::monospace(13.0)),
+                );
+                if let Some(next) = app.apps.node.as_ref().and_then(|n| n.next_port) {
+                    muted(ui, &p, &format!("next free port: {next}"));
+                }
+            });
+            let port_problem = app.app_port_problem(&app.apps.new.port);
+            if let Some(problem) = &port_problem {
+                ui.label(RichText::new(problem).size(12.0).color(p.red));
+            }
+            crate::widgets::square_ticks(ui);
+            ui.add_enabled_ui(!busy, |ui| {
+                ui.checkbox(&mut app.apps.new.start, "Start it when it is ready");
+                ui.checkbox(&mut app.apps.new.autostart, "Start it whenever the control panel opens");
+            });
+
+            let node_missing = app.apps.node.as_ref().is_some_and(|n| n.version.is_empty());
+            if node_missing {
+                let install = app.apps.node.as_ref().map(|n| n.install.clone()).unwrap_or_default();
+                ui.label(RichText::new(format!("Node.js is not installed. {install}")).size(12.0).color(p.red));
+            }
+            if busy {
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    muted(ui, &p, "Downloading the template and its packages from the npm registry…");
+                });
+            }
+            error_box(ui, &p, look, &app.apps.new.error);
+
+            ui.add_space(12.0);
+            let ready = databases::valid_name(&name)
+                && name_problem.is_none()
+                && port_problem.is_none()
+                && !app.apps.new.parent.trim().is_empty()
+                && !node_missing
+                && !busy;
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let label = if busy { "Creating…" } else { "Create" };
+                let fill = if ready { p.accent_btn } else { p.faint };
+                if filled_button(ui, &p, look, label, fill, 110.0).clicked() && ready {
+                    app.create_app();
+                }
+                if plain_button(ui, "Cancel", 90.0).clicked() {
+                    app.dialog = Dialog::None;
+                }
+            });
+        });
+    }
+
+    fn create_app(&mut self) {
+        let new = &mut self.apps.new;
+        new.creating = true;
+        new.error.clear();
+        let mut extra = vec![
+            "--template".to_string(),
+            TEMPLATES[new.template].0.to_string(),
+            "--in".to_string(),
+            expand_home(new.parent.trim()),
+        ];
+        let next = self.apps.node.as_ref().and_then(|n| n.next_port).map(|p| p.to_string());
+        if Some(new.port.trim().to_string()) != next {
+            extra.extend(["--port".to_string(), new.port.trim().to_string()]);
+        }
+        if new.autostart {
+            extra.push("--autostart".into());
+        }
+        let name = new.name.clone();
+        self.app_run("new", vec![name], extra);
+    }
+
+    pub(super) fn packages_dialog(&mut self, ctx: &egui::Context) {
+        self.modal(ctx, "app-packages", 520.0, |app, ui| {
+            let (p, look) = (app.palette, app.look);
+            let name = app.apps.packages.app.clone();
+            let path = app.apps.apps.iter().find(|a| a.name == name).map(|a| a.path.clone()).unwrap_or_default();
+            heading(ui, &p, &format!("Add packages to {name}"));
+            muted(ui, &p, &format!("npm installs them in {path} and adds them to its package.json."));
+            ui.spacing_mut().item_spacing.y = 6.0;
+            let busy = app.apps.packages.installing;
+
+            section(ui, &p, "PACKAGES");
+            let edit = ui.add_enabled(
+                !busy,
+                egui::TextEdit::singleline(&mut app.apps.packages.text)
+                    .hint_text("for example react-router @tanstack/react-query")
+                    .font(FontId::monospace(13.0))
+                    .desired_width(f32::INFINITY),
+            );
+            if app.apps.packages.focus {
+                edit.request_focus();
+                app.apps.packages.focus = false;
+            }
+            if edit.changed() {
+                app.apps.packages.error.clear();
+            }
+            let packages: Vec<String> = app.apps.packages.text.split_whitespace().map(str::to_string).collect();
+            let wrong: Vec<&String> = packages.iter().filter(|p| !valid_package(p)).collect();
+            if wrong.is_empty() {
+                muted(ui, &p, "Several at once, separated by spaces. A version goes after @: react-router@7");
+            } else {
+                let hint = if wrong.iter().any(|w| w.starts_with('@') && !w.contains('/')) {
+                    " - names with @ look like @owner/name, React itself is just react"
+                } else {
+                    ""
+                };
+                let list = wrong.iter().map(|w| w.as_str()).collect::<Vec<_>>().join(", ");
+                ui.label(RichText::new(format!("Not a package name: {list}{hint}")).size(12.0).color(p.red));
+            }
+            crate::widgets::square_ticks(ui);
+            ui.add_enabled_ui(!busy, |ui| {
+                ui.checkbox(&mut app.apps.packages.dev, "Only for development (--save-dev), like types and test tools");
+            });
+            if busy {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    muted(ui, &p, "npm is downloading…");
+                });
+            }
+            error_box(ui, &p, look, &app.apps.packages.error);
+
+            ui.add_space(12.0);
+            let ready = !packages.is_empty() && wrong.is_empty() && !busy;
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let label = if busy { "Installing…" } else { "Install" };
+                let fill = if ready { p.accent_btn } else { p.faint };
+                if filled_button(ui, &p, look, label, fill, 110.0).clicked() && ready {
+                    app.apps.packages.installing = true;
+                    app.apps.packages.error.clear();
+                    let mut extra = Vec::new();
+                    if app.apps.packages.dev {
+                        extra.push("--dev".to_string());
+                    }
+                    extra.extend(packages.clone());
+                    app.app_run("install", vec![name.clone()], extra);
+                }
+                if plain_button(ui, "Cancel", 90.0).clicked() {
+                    app.dialog = Dialog::None;
+                }
+            });
+        });
+    }
+}
+
+/// A command's error output in a red box (dialogs).
+fn error_box(ui: &mut egui::Ui, p: &crate::theme::Palette, look: Look, text: &str) {
+    if text.is_empty() {
+        return;
+    }
+    ui.add_space(6.0);
+    egui::Frame::new()
+        .fill(p.red_soft)
+        .corner_radius(egui::CornerRadius::same(if look == Look::Classic { 2 } else { 8 }))
+        .inner_margin(egui::Margin::same(10))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            egui::ScrollArea::vertical().max_height(140.0).show(ui, |ui| {
+                ui.label(RichText::new(text).font(FontId::monospace(12.0)).color(p.red));
+            });
+        });
+}
+
+/// The rule lamppost-node applies: a registry package, "name" or
+/// "@owner/name", optionally "@version" - no options, paths or URLs.
+fn valid_package(text: &str) -> bool {
+    let part = |s: &str| {
+        let bytes = s.as_bytes();
+        !bytes.is_empty()
+            && (bytes[0].is_ascii_lowercase() || bytes[0].is_ascii_digit())
+            && bytes.iter().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._~-".contains(b))
+    };
+    let (scope, rest) = match text.strip_prefix('@') {
+        Some(scoped) => match scoped.split_once('/') {
+            Some((scope, rest)) => (Some(scope), rest),
+            None => return false,
+        },
+        None => (None, text),
+    };
+    if scope.is_some_and(|s| !part(s)) {
+        return false;
+    }
+    let (name, version) = match rest.split_once('@') {
+        Some((name, version)) => (name, Some(version)),
+        None => (rest, None),
+    };
+    part(name)
+        && version.is_none_or(|v| {
+            !v.is_empty() && v.bytes().all(|b| b.is_ascii_alphanumeric() || b"._~^<>=*|+-".contains(&b))
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::valid_package;
+
+    #[test]
+    fn package_names() {
+        for good in ["react", "react-dom", "@tanstack/react-query", "@vitejs/plugin-react", "react-router@7", "vite@^7.1.0", "@types/node@latest"] {
+            assert!(valid_package(good), "{good}");
+        }
+        for bad in ["@react", "React", "-g", "--save", "../x", "https://x.y/z.tgz", "git+ssh://x", "a;rm", "react@", "@/x"] {
+            assert!(!valid_package(bad), "{bad}");
+        }
     }
 }
 

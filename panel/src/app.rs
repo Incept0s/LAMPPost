@@ -56,6 +56,8 @@ enum Dialog {
     TrashDatabase,
     AddApp,
     RemoveApp,
+    NewApp,
+    AppPackages,
 }
 
 /// What the window shows above the log. The tabs only appear when an addon
@@ -1295,6 +1297,8 @@ impl App {
             Dialog::TrashDatabase => self.trash_database_dialog(ctx),
             Dialog::AddApp => self.add_app_dialog(ctx),
             Dialog::RemoveApp => self.remove_app_dialog(ctx),
+            Dialog::NewApp => self.new_app_dialog(ctx),
+            Dialog::AppPackages => self.packages_dialog(ctx),
         }
     }
 
