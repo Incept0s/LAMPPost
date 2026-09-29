@@ -32,6 +32,10 @@ behaves exactly as 1.0.
 * New app: a Vite project from a template (React, Vue, Svelte, Preact, Solid,
   Lit, plain; each with TypeScript too), installed and added in one step -
   `lamppost app new`.
+* Newer Node.js versions per app: the distribution's side-by-side packages
+  (Fedora 20/22/24, one password prompt) or official nodejs.org builds
+  (downloaded and SHA-256 checked, no password) - "Node.js…" in the Apps tab,
+  "Node.js version…" per app, `lamppost app nodes|node-install|node-remove|use-node`.
 * Add packages: npm packages into an app from a text field, or a plain
   `npm install` - `lamppost app install`. Only registry package names are
   accepted.

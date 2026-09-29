@@ -82,11 +82,15 @@ BuildArch:      noarch
 Requires:       lamppost >= %{version}
 Requires:       nodejs
 Requires:       npm
+# official Node.js builds from nodejs.org: download and unpack
+Requires:       curl
+Requires:       xz
 
 %description node
 Adds an Apps tab and "lamppost app" to LAMPPost: register Vite (React, Vue,
 ...) and other npm projects, and start, stop and watch their dev servers
-next to the rest of the stack, with Fedora's Node.js.
+next to the rest of the stack, with Fedora's Node.js - or a newer one from
+Fedora's side-by-side packages or from nodejs.org.
 
 %prep
 %autosetup -n %{name}-%{version}

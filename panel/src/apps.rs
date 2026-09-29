@@ -17,6 +17,8 @@ pub struct WebApp {
     pub path: String,
     pub port: Option<u16>,
     pub command: String,
+    /// the node binary from instance.ini; empty: the distribution's
+    pub node: String,
     pub autostart: bool,
     // live state
     pub pid: Option<i32>,
@@ -41,6 +43,7 @@ impl WebApp {
             path: get("path"),
             port: get("port").parse().ok(),
             command: get("command"),
+            node: get("node"),
             autostart: ini.get_bool("instance", "autostart", false),
             pid: None,
             busy: None,
@@ -54,6 +57,19 @@ impl WebApp {
 
     pub fn url(&self) -> String {
         format!("http://127.0.0.1:{}/", self.port.unwrap_or_default())
+    }
+
+    /// "Node 26.10.0", "Node 24 (distribution)" - from the path, no program run
+    pub fn node_label(&self) -> Option<String> {
+        if self.node.is_empty() {
+            return None;
+        }
+        let id = Path::new(&self.node).parent()?.parent()?.file_name()?.to_string_lossy().to_string();
+        Some(match (id.strip_prefix('v'), id.strip_prefix("distro-")) {
+            (Some(version), _) => format!("Node {version}"),
+            (_, Some(major)) => format!("Node {major} (distribution)"),
+            _ => format!("Node: {}", self.node),
+        })
     }
 
     pub fn log_file(&self) -> PathBuf {
@@ -115,9 +131,77 @@ pub fn parse_node(text: &str) -> NodeInfo {
     }
 }
 
+/// A Node.js version from "lamppost app nodes".
+#[derive(Clone, Default)]
+pub struct Runtime {
+    /// default, distro-24, v26.10.0
+    pub id: String,
+    pub version: String,
+    /// "distribution" or "nodejs.org"
+    pub source: String,
+    /// installed: its node binary; available: empty
+    pub path: String,
+    /// installed: how many apps use it
+    pub apps: usize,
+    /// available from nodejs.org: its long-term-support name, if any
+    pub lts: String,
+}
+
+/// "lamppost app nodes": (installed, available), newest version first.
+pub fn parse_nodes(text: &str) -> (Vec<Runtime>, Vec<Runtime>) {
+    let (mut installed, mut available) = (Vec::new(), Vec::new());
+    let mut current: Option<(bool, Runtime)> = None;
+    let finish = |current: Option<(bool, Runtime)>, installed: &mut Vec<Runtime>, available: &mut Vec<Runtime>| {
+        if let Some((is_available, runtime)) = current
+            && !runtime.id.is_empty()
+        {
+            if is_available { available.push(runtime) } else { installed.push(runtime) }
+        }
+    };
+    for line in text.lines().map(str::trim) {
+        if let Some(section) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            finish(current.take(), &mut installed, &mut available);
+            current = Some((section.starts_with("available:"), Runtime::default()));
+        } else if let (Some((_, runtime)), Some((key, value))) = (current.as_mut(), line.split_once('=')) {
+            let value = value.trim().to_string();
+            match key.trim() {
+                "id" => runtime.id = value,
+                "version" => runtime.version = value,
+                "source" => runtime.source = value,
+                "path" => runtime.path = value,
+                "apps" => runtime.apps = value.parse().unwrap_or(0),
+                "lts" => runtime.lts = value,
+                _ => {}
+            }
+        }
+    }
+    finish(current, &mut installed, &mut available);
+    let newest_first = |a: &Runtime, b: &Runtime| version_key(&b.version).cmp(&version_key(&a.version));
+    installed.sort_by(newest_first);
+    available.sort_by(newest_first);
+    (installed, available)
+}
+
+fn version_key(version: &str) -> Vec<u32> {
+    version.split('.').map(|part| part.parse().unwrap_or(0)).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nodes_output() {
+        let text = "[default]\nid = default\nversion = 22.23.1\nsource = distribution\npath = /usr/bin/node\napps = 2\n\n\
+                    [v26.10.0]\nid = v26.10.0\nversion = 26.10.0\nsource = nodejs.org\npath = /x/bin/node\napps = 0\n\n\
+                    [available:distro-24]\nid = distro-24\nversion = 24.18.0\nsource = distribution\n\n\
+                    [available:v24.21.0]\nid = v24.21.0\nversion = 24.21.0\nsource = nodejs.org\nlts = Krypton\n";
+        let (installed, available) = parse_nodes(text);
+        assert_eq!(installed.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["v26.10.0", "default"]);
+        assert_eq!(installed[1].apps, 2);
+        assert_eq!(available[0].id, "v24.21.0");
+        assert_eq!(available[0].lts, "Krypton");
+    }
 
     #[test]
     fn node_output() {

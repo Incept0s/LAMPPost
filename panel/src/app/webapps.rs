@@ -4,9 +4,9 @@
 //! every action a "lamppost app ..." in the background.
 use super::{App, Dialog, Msg};
 use crate::addons::Addon;
-use crate::apps::{self, NodeInfo, WebApp};
+use crate::apps::{self, NodeInfo, Runtime, WebApp};
 use crate::settings::{which, Look};
-use crate::widgets::{card, cell, error_box, filled_button, heading, muted, plain_button, section, switch, tile};
+use crate::widgets::{card, cell, error_box, filled_button, heading, muted, plain_button, section, switch, tag, tile};
 use crate::{addons, cli, databases, theme};
 use eframe::egui::{self, Align, FontId, Layout, RichText, Vec2};
 use std::time::{Duration, Instant};
@@ -40,6 +40,15 @@ pub(super) struct AppsState {
     remove: String,
     copied: Option<(String, Instant)>,
     autostarted: bool,
+    // Node.js versions: installed ones, and (once asked) available ones
+    runtimes: Vec<Runtime>,
+    available: Vec<Runtime>,
+    nodes_loading: bool,
+    /// the version being installed or removed
+    node_busy: Option<String>,
+    node_error: String,
+    /// "Node.js version" for one app: (app, chosen id)
+    choose: (String, String),
 }
 
 /// The templates of "npm create vite" that lamppost-node offers.
@@ -66,6 +75,8 @@ const TEMPLATES: [(&str, &str); 16] = [
 #[derive(Default)]
 struct NewApp {
     name: String,
+    /// the Node.js version it is created and runs with ("default" or an id)
+    node: String,
     template: usize,
     parent: String,
     port: String,
@@ -112,6 +123,12 @@ impl AppsState {
             remove: String::new(),
             copied: None,
             autostarted: false,
+            runtimes: Vec::new(),
+            available: Vec::new(),
+            nodes_loading: false,
+            node_busy: None,
+            node_error: String::new(),
+            choose: (String::new(), String::new()),
         }
     }
 }
@@ -126,6 +143,7 @@ enum RowAction {
     Remove(String),
     Packages(String),
     NpmInstall(String),
+    ChooseNode(String),
 }
 
 impl App {
@@ -139,6 +157,7 @@ impl App {
         if !self.apps.node_asked {
             self.apps.node_asked = true;
             self.app_run("node", Vec::new(), Vec::new());
+            self.app_run("nodes", Vec::new(), vec!["--installed".into()]);
         }
         let before: Vec<(String, bool)> = self.apps.apps.iter().map(|a| (a.name.clone(), a.running())).collect();
         apps::refresh(&mut self.apps.apps);
@@ -171,6 +190,7 @@ impl App {
         let label = match verb {
             "start" => Some("Starting"),
             "stop" => Some("Stopping"),
+            "restart" => Some("Restarting"),
             "remove" => Some("Removing"),
             "install" => Some("Installing"),
             _ => None,
@@ -201,10 +221,12 @@ impl App {
         // start/stop take several apps; the rest one app, then other arguments
         // (package names like react-router look like app names too)
         let several = matches!(verb, "start" | "stop" | "restart");
+        // the Node.js commands name a version (distro-24 looks like an app name)
+        let names_app = !matches!(verb, "nodes" | "node" | "node-install" | "node-remove");
         let names: Vec<String> = args
             .iter()
             .skip(2)
-            .take(if several { usize::MAX } else { 1 })
+            .take(if !names_app { 0 } else if several { usize::MAX } else { 1 })
             .take_while(|a| !a.starts_with("--"))
             .filter(|a| databases::valid_name(a))
             .cloned()
@@ -227,6 +249,43 @@ impl App {
                     self.apps.node = Some(node);
                 }
                 return;
+            }
+            "nodes" => {
+                if code == 0 {
+                    let (installed, available) = apps::parse_nodes(&output);
+                    self.apps.runtimes = installed;
+                    if !args.iter().any(|a| a == "--installed") {
+                        self.apps.available = available;
+                    }
+                } else if !args.iter().any(|a| a == "--installed") {
+                    self.apps.node_error = output.trim().to_string();
+                }
+                if !args.iter().any(|a| a == "--installed") {
+                    self.apps.nodes_loading = false;
+                }
+                return;
+            }
+            "node-install" | "node-remove" => {
+                self.apps.node_busy = None;
+                if code != 0 {
+                    self.apps.node_error = output.trim().to_string();
+                }
+                // the lists changed either way
+                self.apps.nodes_loading = true;
+                self.app_run("nodes", Vec::new(), Vec::new());
+            }
+            "use-node" => {
+                if code == 0 {
+                    if self.dialog == Dialog::AppNode {
+                        self.dialog = Dialog::None;
+                    }
+                    // a running app switches right away
+                    if let Some(name) = names.first()
+                        && self.apps.apps.iter().any(|a| a.name == *name && a.running())
+                    {
+                        start_after = Some(format!("restart:{name}"));
+                    }
+                }
             }
             "install" => {
                 self.apps.packages.installing = false;
@@ -280,8 +339,13 @@ impl App {
             }
         }
         self.poll_faster();
-        if let Some(name) = start_after {
-            self.app_run("start", vec![name], Vec::new());
+        match start_after {
+            Some(name) if name.starts_with("restart:") => {
+                let name = name.trim_start_matches("restart:").to_string();
+                self.app_run("restart", vec![name], Vec::new());
+            }
+            Some(name) => self.app_run("start", vec![name], Vec::new()),
+            None => {}
         }
     }
 
@@ -311,6 +375,7 @@ impl App {
 
         let mut add = false;
         let mut new = false;
+        let mut node_versions = false;
         let mut start_all = false;
         let mut stop_all = false;
         let stopped = self.apps.apps.iter().any(|a| !a.running() && a.busy.is_none());
@@ -327,6 +392,13 @@ impl App {
                 .add(egui::Button::new("Add existing").min_size(Vec2::new(104.0, 30.0)))
                 .on_hover_text("Register a project folder you already have")
                 .clicked();
+            if ui
+                .add(egui::Button::new("Node.js…").min_size(Vec2::new(86.0, 30.0)))
+                .on_hover_text("Install other Node.js versions")
+                .clicked()
+            {
+                node_versions = true;
+            }
             stop_all = ui.add_enabled(started, egui::Button::new("Stop all").min_size(Vec2::new(86.0, 30.0))).clicked();
             start_all = ui.add_enabled(stopped, egui::Button::new("Start all").min_size(Vec2::new(86.0, 30.0))).clicked();
             ui.add_space(12.0);
@@ -339,6 +411,9 @@ impl App {
         }
         if new {
             self.open_new_app();
+        }
+        if node_versions {
+            self.open_node_versions();
         }
         if start_all {
             self.app_run("start", Vec::new(), Vec::new());
@@ -421,7 +496,11 @@ impl App {
             let mut text_ui = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(Layout::top_down(Align::Min)));
             text_ui.spacing_mut().item_spacing.y = 1.0;
             text_ui.add(egui::Label::new(RichText::new(&name).font(FontId::new(14.5, theme::bold())).color(p.text)).truncate());
-            text_ui.add(egui::Label::new(RichText::new(&app.path).size(11.5).color(p.muted)).truncate());
+            let subtitle = match app.node_label() {
+                Some(node) => format!("{node}  ·  {}", app.path),
+                None => app.path.clone(),
+            };
+            text_ui.add(egui::Label::new(RichText::new(subtitle).size(11.5).color(p.muted)).truncate());
             response.on_hover_text(format!("{}\n{}", app.path, app.command));
 
             let (status, colour) = match busy {
@@ -479,6 +558,10 @@ impl App {
                 ui.set_min_width(180.0);
                 if ui.add_enabled(busy.is_none(), egui::Button::new("Add packages…")).clicked() {
                     actions.push(RowAction::Packages(name.clone()));
+                    ui.close();
+                }
+                if ui.add_enabled(busy.is_none(), egui::Button::new("Node.js version…")).clicked() {
+                    actions.push(RowAction::ChooseNode(name.clone()));
                     ui.close();
                 }
                 if ui
@@ -557,6 +640,19 @@ impl App {
                 self.dialog = Dialog::AppPackages;
             }
             RowAction::NpmInstall(name) => self.app_run("install", vec![name], Vec::new()),
+            RowAction::ChooseNode(name) => {
+                let node = self.apps.apps.iter().find(|a| a.name == name).map(|a| a.node.clone()).unwrap_or_default();
+                let current = self
+                    .apps
+                    .runtimes
+                    .iter()
+                    .find(|r| !node.is_empty() && r.path == node)
+                    .map(|r| r.id.clone())
+                    .unwrap_or_else(|| "default".into());
+                self.apps.choose = (name, current);
+                self.dialog = Dialog::AppNode;
+                self.app_run("nodes", Vec::new(), vec!["--installed".into()]);
+            }
         }
     }
 
@@ -752,9 +848,17 @@ impl App {
     fn open_new_app(&mut self) {
         let home = std::env::var("HOME").unwrap_or_default();
         let port = self.apps.node.as_ref().and_then(|n| n.next_port).map(|p| p.to_string()).unwrap_or_default();
-        self.apps.new = NewApp { parent: format!("{home}/projects"), port, focus: true, start: true, ..NewApp::default() };
+        self.apps.new = NewApp {
+            parent: format!("{home}/projects"),
+            node: "default".into(),
+            port,
+            focus: true,
+            start: true,
+            ..NewApp::default()
+        };
         self.dialog = Dialog::NewApp;
         self.app_run("node", Vec::new(), Vec::new());
+        self.app_run("nodes", Vec::new(), vec!["--installed".into()]);
     }
 
     pub(super) fn new_app_dialog(&mut self, ctx: &egui::Context) {
@@ -806,6 +910,19 @@ impl App {
                         }
                     });
             });
+
+            if app.apps.runtimes.len() > 1 {
+                section(ui, &p, "NODE.JS");
+                ui.add_enabled_ui(!busy, |ui| {
+                    let label = |r: &Runtime| runtime_label(r);
+                    let current = app.apps.runtimes.iter().find(|r| r.id == app.apps.new.node).map(label).unwrap_or_default();
+                    egui::ComboBox::from_id_salt("new-app-node").width(260.0).selected_text(current).show_ui(ui, |ui| {
+                        for runtime in app.apps.runtimes.clone() {
+                            ui.selectable_value(&mut app.apps.new.node, runtime.id.clone(), label(&runtime));
+                        }
+                    });
+                });
+            }
 
             section(ui, &p, "CREATE IN");
             ui.horizontal(|ui| {
@@ -892,6 +1009,9 @@ impl App {
         }
         if new.autostart {
             extra.push("--autostart".into());
+        }
+        if new.node != "default" {
+            extra.extend(["--node".to_string(), new.node.clone()]);
         }
         let name = new.name.clone();
         self.app_run("new", vec![name], extra);
@@ -1012,6 +1132,163 @@ mod tests {
             assert!(!valid_package(bad), "{bad}");
         }
     }
+}
+
+impl App {
+    fn open_node_versions(&mut self) {
+        self.apps.nodes_loading = true;
+        self.apps.node_error.clear();
+        self.dialog = Dialog::NodeVersions;
+        self.app_run("nodes", Vec::new(), Vec::new());
+    }
+
+    pub(super) fn node_versions_dialog(&mut self, ctx: &egui::Context) {
+        self.modal(ctx, "node-versions", 560.0, |app, ui| {
+            let (p, look) = (app.palette, app.look);
+            heading(ui, &p, "Node.js versions");
+            muted(
+                ui,
+                &p,
+                "Each app runs with the version chosen in its menu (Node.js version). Versions from your \
+                 distribution are updated with it; versions from nodejs.org only when you download a newer one here.",
+            );
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let busy = app.apps.node_busy.clone();
+            let mut action: Option<(&'static str, String)> = None;
+
+            section(ui, &p, "INSTALLED");
+            for (index, runtime) in app.apps.runtimes.clone().iter().enumerate() {
+                node_row(ui, &p, index, runtime, |ui| {
+                    if runtime.source == "nodejs.org" {
+                        let free = runtime.apps == 0 && busy.is_none();
+                        let why = if runtime.apps > 0 { "Used by an app - give it another version first" } else { "" };
+                        if ui.add_enabled(free, egui::Button::new("Remove").min_size(Vec2::new(80.0, 28.0)))
+                            .on_disabled_hover_text(why)
+                            .clicked()
+                        {
+                            action = Some(("node-remove", runtime.id.clone()));
+                        }
+                    }
+                    let used = match runtime.apps {
+                        0 => String::new(),
+                        1 => "1 app".into(),
+                        n => format!("{n} apps"),
+                    };
+                    ui.label(RichText::new(used).size(12.0).color(p.muted));
+                });
+            }
+
+            section(ui, &p, "AVAILABLE");
+            if app.apps.nodes_loading {
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    muted(ui, &p, "Asking your distribution and nodejs.org…");
+                });
+            } else if app.apps.available.is_empty() {
+                ui.add_space(8.0);
+                muted(ui, &p, "Nothing newer to install.");
+            }
+            for (index, runtime) in app.apps.available.clone().iter().enumerate() {
+                node_row(ui, &p, index, runtime, |ui| {
+                    if busy.as_deref() == Some(runtime.id.as_str()) {
+                        ui.spinner();
+                        return;
+                    }
+                    let (label, tip) = if runtime.source == "nodejs.org" {
+                        ("Download", "Downloads the official build and checks its SHA-256 sum")
+                    } else {
+                        ("Install", "Installs the distribution's package - asks for your password")
+                    };
+                    if ui
+                        .add_enabled(busy.is_none(), egui::Button::new(label).min_size(Vec2::new(90.0, 28.0)))
+                        .on_hover_text(tip)
+                        .clicked()
+                    {
+                        action = Some(("node-install", runtime.id.clone()));
+                    }
+                });
+            }
+            error_box(ui, &p, look, &app.apps.node_error);
+
+            if let Some((verb, id)) = action {
+                app.apps.node_busy = Some(id.clone());
+                app.apps.node_error.clear();
+                app.app_run(verb, Vec::new(), vec![id]);
+            }
+            ui.add_space(14.0);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if plain_button(ui, "Close", 90.0).clicked() {
+                    app.dialog = Dialog::None;
+                }
+                if busy.is_some() {
+                    ui.spinner();
+                    muted(ui, &p, "Working…");
+                }
+            });
+        });
+    }
+
+    pub(super) fn app_node_dialog(&mut self, ctx: &egui::Context) {
+        self.modal(ctx, "app-node", 460.0, |app, ui| {
+            let (p, look) = (app.palette, app.look);
+            let name = app.apps.choose.0.clone();
+            heading(ui, &p, &format!("Node.js for {name}"));
+            muted(ui, &p, "A running app restarts with the new version.");
+            ui.add_space(8.0);
+            crate::widgets::square_ticks(ui);
+            for runtime in app.apps.runtimes.clone() {
+                ui.radio_value(&mut app.apps.choose.1, runtime.id.clone(), runtime_label(&runtime));
+            }
+            ui.add_space(6.0);
+            if ui.link("More versions…").clicked() {
+                app.open_node_versions();
+                return;
+            }
+            ui.add_space(14.0);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if filled_button(ui, &p, look, "Use", p.accent_btn, 90.0).clicked() {
+                    let id = app.apps.choose.1.clone();
+                    app.app_run("use-node", vec![name.clone()], vec![id]);
+                }
+                if plain_button(ui, "Cancel", 90.0).clicked() {
+                    app.dialog = Dialog::None;
+                }
+            });
+        });
+    }
+}
+
+/// "22.23.1 - distribution, default", "26.10.0 - nodejs.org"
+fn runtime_label(runtime: &Runtime) -> String {
+    let source = if runtime.id == "default" { "distribution, default".to_string() } else { runtime.source.clone() };
+    format!("Node.js {}  ({source})", runtime.version)
+}
+
+/// One version in the Node.js dialog; `right` adds its buttons on the right.
+fn node_row(ui: &mut egui::Ui, p: &crate::theme::Palette, index: usize, runtime: &Runtime, right: impl FnOnce(&mut egui::Ui)) {
+    let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 38.0), egui::Sense::hover());
+    // a line between rows, no stripes: the source tags use the stripe colour
+    if index > 0 {
+        let line = egui::Rect::from_min_size(row.left_top(), Vec2::new(row.width(), 1.0));
+        ui.painter().rect_filled(line, 0.0, p.border);
+    }
+    let mut line = ui.new_child(
+        egui::UiBuilder::new().max_rect(row.shrink2(Vec2::new(10.0, 0.0))).layout(Layout::left_to_right(Align::Center)),
+    );
+    line.spacing_mut().item_spacing.x = 8.0;
+    cell(&mut line, 90.0, false, |ui| {
+        ui.label(RichText::new(&runtime.version).font(FontId::new(14.0, theme::semibold())).color(p.text));
+    });
+    tag(&mut line, &runtime.source, p.muted, p.card_alt);
+    if runtime.id == "default" {
+        tag(&mut line, "default", p.accent, p.accent_soft);
+    }
+    if runtime.source == "nodejs.org" && runtime.path.is_empty() {
+        let lts = if runtime.lts.is_empty() { "Current".to_string() } else { format!("LTS {}", runtime.lts) };
+        tag(&mut line, &lts, p.green, p.green_soft);
+    }
+    line.with_layout(Layout::right_to_left(Align::Center), right);
 }
 
 /// "~/x" -> "/home/<user>/x"; lamppost-node gets absolute paths.

@@ -4,15 +4,19 @@
 # run as "lamppost app"
 #
 #   lamppost app list                           all apps in a table
-#   lamppost app add <name> --path <dir> [--port N] [--command "..."] [--autostart]
+#   lamppost app add <name> --path <dir> [--port N] [--command "..."] [--node <id>] [--autostart]
 #   lamppost app start|stop|restart [name...]   no name: every app
 #   lamppost app status [name]                  state as INI, for scripts
 #   lamppost app logs <name>                    follow its output (Ctrl+C ends)
 #   lamppost app remove <name>                  unregister; the project is not touched
 #   lamppost app node                           the Node.js and npm in use (INI)
+#   lamppost app nodes [--installed]            Node.js versions: installed, available (INI)
+#   lamppost app node-install <distro-24|26|v26.1.0>  from the distribution or nodejs.org
+#   lamppost app node-remove <v26.1.0>          a nodejs.org version no app uses
+#   lamppost app use-node <name> <id|default>   which Node.js an app runs with
 #   lamppost app install <name> [--dev] [package...]
 #                                               npm install in the app's project
-#   lamppost app new <name> --template <t> [--in <folder>] [--port N] [--autostart]
+#   lamppost app new <name> --template <t> [--in <folder>] [--port N] [--node <id>] [--autostart]
 #                                               a new Vite project, installed and added
 #
 # Each app is registered in /opt/lamppost/apps/<name>/ and runs as your user
@@ -40,7 +44,7 @@ DEFAULT_COMMAND='npm run dev -- --host 127.0.0.1 --port $PORT --strictPort'
 . "$PREFIX/addon-lib.sh"
 
 usage() {
-    sed -n '3,19p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '3,23p' "$0" | sed 's/^# \{0,1\}//'
     exit 2
 }
 
@@ -134,7 +138,7 @@ vite_check() {  # <node binary>: fails with a clear message when too old
     esac
     node_satisfies "$have" "$range" && return 0
     lp_err "$NAME: Vite $vite needs Node.js $range, but $node is $have."
-    lp_err "Update Node.js, or set \"node = <path>\" in $INI to a newer one."
+    lp_err "Choose a newer Node.js for it: Apps tab, its menu, Node.js version - or: lamppost app use-node $NAME <version>"
     return 1
 }
 
@@ -207,9 +211,11 @@ state() { if app_pid >/dev/null; then echo running; else echo stopped; fi; }
 
 # --- commands ---------------------------------------------------------------------
 cmd_add() {
-    local name="" path="" port="" command="" autostart=no why engine=npm
+    local name="" path="" port="" command="" autostart=no why engine=npm node_id="" node=""
     while [ $# -gt 0 ]; do
         case "$1" in
+            --node) node_id=${2:-}; shift 2 || usage ;;
+            --node=*) node_id=${1#*=}; shift ;;
             --path) path=${2:-}; shift 2 || usage ;;
             --path=*) path=${1#*=}; shift ;;
             --port) port=${2:-}; shift 2 || usage ;;
@@ -233,6 +239,10 @@ cmd_add() {
         exit 1
     fi
     grep -q '"vite"' "$path/package.json" 2>/dev/null && engine=vite
+    if [ -n "$node_id" ] && [ "$node_id" != default ]; then
+        mkdir -p "$NODES" && distro_links
+        node=$(node_path "$node_id") || { lp_err "Node.js $node_id is not installed (see: lamppost app nodes)"; exit 1; }
+    fi
 
     lp_lock || exit 1
     [ ! -e "$ROOT/$name" ] || { lp_err "an app named '$name' already exists"; exit 1; }
@@ -249,6 +259,7 @@ cmd_add() {
         echo "path = $path"
         echo "port = $port"
         echo "command = ${command:-$DEFAULT_COMMAND}"
+        echo "node = $node"
         echo "autostart = $autostart"
         echo "created = $(date -Iseconds)"
     } > "$ROOT/$name/instance.ini" || exit 1
@@ -415,9 +426,11 @@ TEMPLATES=(react react-ts react-swc react-swc-ts vue vue-ts svelte svelte-ts
            preact preact-ts solid solid-ts lit lit-ts vanilla vanilla-ts)
 
 cmd_new() {
-    local name="" template="" parent=$PWD port="" autostart=() node dir
+    local name="" template="" parent=$PWD port="" autostart=() node dir node_id=default
     while [ $# -gt 0 ]; do
         case "$1" in
+            --node) node_id=${2:-}; shift 2 || usage ;;
+            --node=*) node_id=${1#*=}; shift ;;
             --template) template=${2:-}; shift 2 || usage ;;
             --template=*) template=${1#*=}; shift ;;
             --in) parent=${2:-}; shift 2 || usage ;;
@@ -443,8 +456,10 @@ cmd_new() {
     parent=$(cd -- "$parent" && pwd)
     dir=$parent/$name
     [ ! -e "$dir" ] || { lp_err "$dir exists already - LAMPPost does not overwrite folders"; exit 1; }
-    node=${NODE_BIN:-}
-    [ -x "$node" ] && [ -x "${NPM_BIN:-}" ] || { node_missing; exit 3; }
+    mkdir -p "$NODES" && distro_links
+    node=$(node_path "$node_id") || { lp_err "Node.js $node_id is not installed (see: lamppost app nodes)"; exit 1; }
+    [ -x "$node" ] || { node_missing; exit 3; }
+    [ -x "$(dirname "$node")/npm" ] || { lp_err "there is no npm next to $node - install npm (sudo $(package_tool) install npm)"; exit 3; }
 
     echo "Creating $dir from the Vite template '$template' (downloads from the npm registry)..."
     (cd "$parent" && npm_quiet "npm create vite failed" "$node" create -y vite@latest "$name" -- --template "$template" --no-interactive) ||
@@ -455,11 +470,219 @@ cmd_new() {
     (cd "$dir" && npm_quiet "npm install failed in $dir" "$node" install) || installed=0
     # the project exists now: add it either way, so a failed download (no
     # network) is repaired with "install" instead of starting over
-    cmd_add "$name" --path "$dir" ${port:+--port "$port"} "${autostart[@]}"
+    cmd_add "$name" --path "$dir" --node "$node_id" ${port:+--port "$port"} "${autostart[@]}"
     if [ $installed -eq 0 ]; then
         lp_err "$name was created and added, but its packages are missing. Install them with: lamppost app install $name"
         exit 1
     fi
+}
+
+# --- Node.js versions ---------------------------------------------------------------
+# Every Node.js an app can use is a folder in /opt/lamppost/node/<id>/bin with
+# node and npm side by side (an app gets that folder first on PATH, so npm and
+# everything npm starts use the same Node.js):
+#   distro-24   Fedora installs extra versions next to its default one as
+#               /usr/bin/node-24 and npm-24; the folder links to them
+#   v26.1.0     an official build from nodejs.org, downloaded and checked
+#               against the SHA-256 sums nodejs.org publishes
+# "default" is the distribution's /usr/bin/node and needs no folder.
+NODES=$PREFIX/node
+
+node_version() { "$1" --version 2>/dev/null | tr -d v; }
+
+node_arch() {  # nodejs.org's name for this machine
+    case "$(uname -m)" in
+        x86_64) echo x64 ;;
+        aarch64) echo arm64 ;;
+        *) return 1 ;;
+    esac
+}
+
+distro_links() {  # link folders for the distribution's extra versions
+    local f major d default
+    default=$(readlink -f "${NODE_BIN:-/nonexistent}" 2>/dev/null)
+    for f in /usr/bin/node-[0-9]*; do
+        [ -x "$f" ] || continue
+        major=${f##*/node-}
+        [[ "$major" =~ ^[0-9]+$ ]] || continue
+        [ "$(readlink -f "$f")" = "$default" ] && continue   # that is "default"
+        d=$NODES/distro-$major/bin
+        mkdir -p "$d" || return 1
+        ln -sfn "$f" "$d/node"
+        [ -x "/usr/bin/npm-$major" ] && ln -sfn "/usr/bin/npm-$major" "$d/npm"
+        [ -x "/usr/bin/npx-$major" ] && ln -sfn "/usr/bin/npx-$major" "$d/npx"
+    done
+    # folders whose package was removed since
+    for d in "$NODES"/distro-*; do
+        [ -d "$d" ] && [ ! -e "$d/bin/node" ] && rm -rf "$d"
+    done
+    return 0
+}
+
+node_path() {  # <id>: the node binary of an installed version
+    case "$1" in
+        default) echo "${NODE_BIN:-}" ;;
+        distro-[0-9]*|v[0-9]*) [ -x "$NODES/$1/bin/node" ] && echo "$NODES/$1/bin/node" ;;
+        *) return 1 ;;
+    esac
+}
+
+apps_using() {  # <node binary>: how many apps run with it
+    local f count=0 node
+    for f in "$ROOT"/*/instance.ini; do
+        [ -f "$f" ] || continue
+        node=$(ini_get "$f" node)
+        [ "${node:-${NODE_BIN:-}}" = "$1" ] && count=$((count + 1))
+    done
+    echo "$count"
+}
+
+# The newest release of each supported major version, from nodejs.org's
+# release list: "<version> <lts codename or empty>" per line, newest first.
+# Supported: the newest major ("Current"), and even majors (the long-term
+# ones) until 36 months after their first release - the end of their support.
+official_releases() {
+    curl -fsSL --max-time 20 https://nodejs.org/dist/index.json |
+        "${PYTHON_BIN:-python3}" -c '
+import datetime, json, sys
+releases = json.load(sys.stdin)
+first = {}
+for release in releases:
+    major = int(release["version"].lstrip("v").split(".")[0])
+    first[major] = min(first.get(major, release["date"]), release["date"])
+newest = max(first)
+cutoff = (datetime.date.today() - datetime.timedelta(days=36 * 30)).isoformat()
+seen = set()
+for release in releases:
+    version = release["version"].lstrip("v")
+    major = int(version.split(".")[0])
+    if major in seen:
+        continue
+    seen.add(major)
+    if major == newest or (major % 2 == 0 and first[major] >= cutoff):
+        print(version, release["lts"] or "")
+'
+}
+
+cmd_nodes() {
+    local id path version source installed_only=0 name ver major lts
+    [ "${1:-}" = --installed ] && installed_only=1
+    mkdir -p "$NODES" && distro_links
+    if [ -x "${NODE_BIN:-}" ]; then
+        printf '[default]\nid = default\nversion = %s\nsource = distribution\npath = %s\napps = %s\n\n' \
+            "$(node_version "$NODE_BIN")" "$NODE_BIN" "$(apps_using "$NODE_BIN")"
+    fi
+    for path in "$NODES"/*/bin/node; do
+        [ -x "$path" ] || continue
+        id=$(basename "$(dirname "$(dirname "$path")")")
+        case "$id" in distro-*) source=distribution ;; v*) source=nodejs.org ;; *) continue ;; esac
+        printf '[%s]\nid = %s\nversion = %s\nsource = %s\npath = %s\napps = %s\n\n' \
+            "$id" "$id" "$(node_version "$path")" "$source" "$path" "$(apps_using "$path")"
+    done
+    [ $installed_only -eq 1 ] && return 0
+
+    # the distribution's newer versions (Fedora packages them side by side);
+    # older ones than its default are left out
+    local default_major
+    default_major=$(node_version "${NODE_BIN:-/nonexistent}" | cut -d. -f1)
+    if [ "$LAMPPOST_FAMILY" = rpm ] && command -v dnf >/dev/null; then
+        dnf -q repoquery --qf '%{name} %{version}\n' 'nodejs[0-9]*' 2>/dev/null | sort -V | awk '
+            $1 ~ /^nodejs[0-9]+$/ { latest[$1] = $2 }
+            END { for (n in latest) print n, latest[n] }' | while read -r name ver; do
+            major=${name#nodejs}
+            [ -n "$default_major" ] && [ "$major" -le "$default_major" ] && continue
+            rpm -q "$name" >/dev/null 2>&1 && continue
+            printf '[available:distro-%s]\nid = distro-%s\nversion = %s\nsource = distribution\npackages = %s %s-npm\n\n' \
+                "$major" "$major" "$ver" "$name" "$name"
+        done
+    fi
+    # official builds
+    node_arch >/dev/null || return 0
+    official_releases | while read -r ver lts; do
+        [ -d "$NODES/v$ver" ] && continue
+        printf '[available:v%s]\nid = v%s\nversion = %s\nsource = nodejs.org\nlts = %s\n\n' "$ver" "$ver" "$ver" "$lts"
+    done
+}
+
+cmd_node_install() {
+    [ $# -eq 1 ] || usage
+    local spec=$1 major version arch file base tmp expected actual
+    mkdir -p "$NODES" || exit 1
+    case "$spec" in
+        distro-[0-9]*)
+            major=${spec#distro-}
+            [[ "$major" =~ ^[0-9]+$ ]] || usage
+            if [ "$LAMPPOST_FAMILY" != rpm ]; then
+                lp_err "this distribution packages one Node.js only; get other versions from nodejs.org (lamppost app node-install $major)"
+                exit 1
+            fi
+            echo "Installing nodejs$major and nodejs$major-npm (asks for your password)..."
+            pkexec dnf install -y "nodejs$major" "nodejs$major-npm" || { lp_err "the installation did not complete"; exit 1; }
+            distro_links
+            [ -x "$NODES/distro-$major/bin/node" ] || [ "$(node_version "${NODE_BIN:-/nonexistent}" | cut -d. -f1)" = "$major" ] ||
+                { lp_err "nodejs$major is installed, but /usr/bin/node-$major was not found"; exit 1; }
+            echo "Node.js $major is ready: distro-$major"
+            return 0 ;;
+        v[0-9]*.*.*|[0-9]*.*.*) version=${spec#v} ;;
+        [0-9]*)
+            [[ "$spec" =~ ^[0-9]+$ ]] || usage
+            version=$(official_releases | awk -v m="$spec" 'index($1, m ".") == 1 { print $1; exit }')
+            [ -n "$version" ] || { lp_err "nodejs.org has no Node.js $spec (or it could not be reached)"; exit 1; } ;;
+        *) usage ;;
+    esac
+    [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { lp_err "not a Node.js version: $spec"; exit 2; }
+    [ ! -d "$NODES/v$version" ] || { echo "Node.js $version is installed already: v$version"; return 0; }
+    arch=$(node_arch) || { lp_err "nodejs.org has no Linux build for $(uname -m)"; exit 1; }
+    file=node-v$version-linux-$arch.tar.xz
+    base=https://nodejs.org/dist/v$version
+    tmp=$(mktemp -d "$NODES/.download.XXXXXX") || exit 1
+    echo "Downloading Node.js $version from nodejs.org..."
+    if ! curl -fsSL --max-time 600 -o "$tmp/$file" "$base/$file" ||
+       ! curl -fsSL --max-time 30 -o "$tmp/SHASUMS256.txt" "$base/SHASUMS256.txt"; then
+        rm -rf "$tmp"
+        lp_err "the download from $base failed"
+        exit 1
+    fi
+    expected=$(awk -v f="$file" '$2 == f { print $1 }' "$tmp/SHASUMS256.txt")
+    actual=$(sha256sum "$tmp/$file" | cut -d' ' -f1)
+    if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
+        rm -rf "$tmp"
+        lp_err "the download does not match the SHA-256 sum nodejs.org publishes - nothing was installed"
+        exit 1
+    fi
+    tar -xJf "$tmp/$file" -C "$tmp" || { rm -rf "$tmp"; lp_err "could not unpack $file"; exit 1; }
+    mv "$tmp/node-v$version-linux-$arch" "$NODES/v$version" && rm -rf "$tmp" || { rm -rf "$tmp"; exit 1; }
+    echo "Node.js $version is ready: v$version (checksum verified)"
+}
+
+cmd_node_remove() {
+    [ $# -eq 1 ] || usage
+    local id=$1 path used
+    case "$id" in
+        v[0-9]*) ;;
+        distro-[0-9]*) lp_err "$id belongs to your distribution - remove it with: sudo dnf remove nodejs${id#distro-} nodejs${id#distro-}-npm"; exit 1 ;;
+        *) usage ;;
+    esac
+    path=$(node_path "$id") || { lp_err "Node.js $id is not installed"; exit 1; }
+    used=$(apps_using "$path")
+    [ "$used" -eq 0 ] || { lp_err "$used app(s) still use Node.js $id - give them another version first"; exit 1; }
+    # program files only, downloaded again in a minute - so really removed
+    rm -rf "${NODES:?}/$id" && echo "Removed Node.js $id"
+}
+
+cmd_use_node() {
+    [ $# -eq 2 ] || usage
+    use_app "$1" || exit $?
+    local id=$2 path
+    if [ "$id" = default ]; then
+        ini_set "$INI" node "" || exit 1
+        echo "$NAME runs with the distribution's Node.js ($(node_version "${NODE_BIN:-/nonexistent}"))"
+        return 0
+    fi
+    distro_links
+    path=$(node_path "$id") || { lp_err "Node.js $id is not installed (see: lamppost app nodes)"; exit 1; }
+    ini_set "$INI" node "$path" || exit 1
+    echo "$NAME runs with Node.js $(node_version "$path") ($id)$(app_pid >/dev/null && echo " - restart it to switch")"
 }
 
 cmd=${1:-}
@@ -474,6 +697,10 @@ case "$cmd" in
     logs)    cmd_logs "$@" ;;
     remove)  cmd_remove "$@" ;;
     node)    [ $# -eq 0 ] || usage; cmd_node ;;
+    nodes)   cmd_nodes "$@" ;;
+    node-install) cmd_node_install "$@" ;;
+    node-remove)  cmd_node_remove "$@" ;;
+    use-node)     cmd_use_node "$@" ;;
     install) cmd_install "$@" ;;
     new)     cmd_new "$@" ;;
     *)       usage ;;

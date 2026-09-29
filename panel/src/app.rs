@@ -59,6 +59,8 @@ enum Dialog {
     NewApp,
     AppPackages,
     RestoreDatabase,
+    NodeVersions,
+    AppNode,
 }
 
 /// What the window shows above the log. The tabs only appear when an addon
@@ -1301,6 +1303,8 @@ impl App {
             Dialog::NewApp => self.new_app_dialog(ctx),
             Dialog::AppPackages => self.packages_dialog(ctx),
             Dialog::RestoreDatabase => self.restore_database_dialog(ctx),
+            Dialog::NodeVersions => self.node_versions_dialog(ctx),
+            Dialog::AppNode => self.app_node_dialog(ctx),
         }
     }
 

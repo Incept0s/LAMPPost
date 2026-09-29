@@ -280,9 +280,19 @@ the rest of the stack - no terminal needed.
 
 * The command is `npm run dev -- --host 127.0.0.1 --port $PORT --strictPort`
   unless you give `--command`; `$PORT` is the app's port from `instance.ini`.
-* Apps run with your **distribution's Node.js**, so the panel and a terminal
-  start them the same way even if you also use nvm. Set `node = <path>` in an
-  app's `instance.ini` to use another one.
+* Apps run with your **distribution's Node.js** by default, so the panel and a
+  terminal start them the same way even if you also use nvm.
+* **Newer Node.js versions**: the **Node.js…** button lists what can be
+  installed and each app picks its version in its menu (**Node.js version…**).
+  From your distribution when it packages several side by side (Fedora: 20,
+  22, 24 - installed with one password prompt, updated by `dnf`), or the
+  official builds from nodejs.org (the current release and the supported
+  long-term ones), downloaded into `/opt/lamppost/node/` without a password.
+  The nodejs.org builds are checked against the SHA-256 sums nodejs.org
+  publishes, which catches broken downloads but relies on nodejs.org itself;
+  and they are not updated by your package manager - download the newer one
+  in the same dialog. On the command line: `lamppost app nodes`,
+  `app node-install 26`, `app use-node <app> v26.10.0`.
 * Before starting, LAMPPost checks the project's Vite against that Node.js (Vite
   names the versions it needs) and says so clearly if Node.js is too old.
 * Vite's hot reload works directly on the app's port. A proxy through Apache

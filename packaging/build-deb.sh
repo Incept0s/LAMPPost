@@ -166,7 +166,7 @@ build_addon db "lamppost (>= $VERSION)" \
     "PostgreSQL, SQLite and extra MariaDB servers run from Debian's packages as" \
     "your user; MySQL and MongoDB, which Debian does not package, run their" \
     "official images in rootless Podman. Everything listens on 127.0.0.1 only."
-build_addon node "lamppost (>= $VERSION), nodejs, npm" "" \
+build_addon node "lamppost (>= $VERSION), nodejs, npm, curl, xz-utils" "" \
     "Vite and npm dev servers for LAMPPost" \
     "Adds an Apps tab and \"lamppost app\" to LAMPPost: register Vite (React," \
     "Vue, ...) and other npm projects, and start, stop and watch their dev" \
