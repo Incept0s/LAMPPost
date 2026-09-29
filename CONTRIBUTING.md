@@ -7,10 +7,12 @@ short.
 
 Open an issue and include:
 
-* your Fedora version (`cat /etc/os-release`) and desktop (GNOME, KDE, …)
+* your distribution and version (`cat /etc/os-release`) and desktop (GNOME, KDE, …)
 * what you did and what happened instead
 * the panel's log (the bottom half of the window) and, if it is about a
-  module, the relevant file from `/opt/lamppost/*/logs/`
+  module, the relevant file from `/opt/lamppost/*/logs/` - for a database
+  instance `/opt/lamppost/databases/<name>/logs/`, for an app
+  `/opt/lamppost/apps/<name>/logs/app.log`
 
 If the control panel confused you or a message was unclear, that is worth an
 issue too. Bad wording is a bug.
@@ -19,12 +21,16 @@ issue too. Bad wording is a bug.
 
 1. `make lint` must pass (it runs `bash -n`, `shellcheck`, compiles the Python
    servers and builds the Rust control panel).
-2. Test on a real Fedora machine and say in the pull request what you tested.
+2. Test on a real Fedora or Debian machine and say in the pull request what
+   you tested.
 3. Match the surrounding style: plain Python, no new dependencies, comments
    that explain *why* rather than what.
 4. One change per pull request.
 
 ## Things that are welcome
+
+* More database engines for lamppost-db: one file in `addons/db/engines/`
+  with the functions listed at the top of `addons/db/bin/lamppost-db`.
 
 * Support for more distributions: add the paths to `src/distro.sh` and the
   package names to `install.sh` and `panel/src/packages.rs`.
@@ -34,7 +40,9 @@ issue too. Bad wording is a bug.
 ## Things that are out of scope
 
 * Bundling Apache, MariaDB or PHP. LAMPPost deliberately uses the
-  distribution's packages.
+  distribution's packages. The documented exceptions are MySQL and MongoDB
+  (official images in rootless Podman, because no distribution package can be
+  used) and the optional official Node.js builds of the Apps addon.
 * Anything that needs a permanent root helper or a passwordless polkit rule.
 * Windows and macOS support.
 
@@ -44,6 +52,7 @@ issue too. Bad wording is a bug.
 git clone https://github.com/Incept0s/lamppost.git
 cd lamppost
 ./install.sh            # installs into /opt/lamppost
+./install.sh --with-db --with-node   # with both addons
 make lint               # before every commit
 make rpm                # build an RPM locally
 make deb                # build a .deb (uses a Debian container when needed)

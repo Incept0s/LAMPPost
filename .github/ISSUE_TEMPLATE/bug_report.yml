@@ -10,7 +10,7 @@ body:
   - type: input
     id: fedora
     attributes:
-      label: Fedora version
+      label: Distribution and version
       description: "Output of: cat /etc/os-release | head -2"
       placeholder: Fedora Linux 44 (Workstation Edition)
     validations:
@@ -38,6 +38,6 @@ body:
   - type: textarea
     id: module-log
     attributes:
-      label: Module log (if a module fails to start)
-      description: "For example /opt/lamppost/apache/logs/error_log"
+      label: Module, database or app log (if something fails to start)
+      description: "For example /opt/lamppost/apache/logs/error_log, /opt/lamppost/databases/<name>/logs/ or /opt/lamppost/apps/<name>/logs/app.log"
       render: text

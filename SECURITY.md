@@ -16,6 +16,15 @@ Known and intentional trade-offs:
 * Installing sets `net.ipv4.ip_unprivileged_port_start = 21` system-wide, so
   programs of any user can bind ports from 21 up without root. This is what
   lets Apache run on port 80 as your user. `./uninstall.sh` reverts it.
+* The addons follow the same convenience rules: database instances have no
+  passwords (PostgreSQL's `postgres`, MariaDB's and MySQL's `root`, MongoDB
+  without authentication) and listen on `127.0.0.1` only; apps' dev servers
+  too. LAMPPost's Adminer page at `/adminer/` logs in to an instance by name
+  without a password, for requests from this computer only.
+* Optional Node.js builds come from nodejs.org and are checked against the
+  SHA-256 sums nodejs.org publishes. That catches broken downloads, not a
+  compromised nodejs.org, and these builds are not updated by your package
+  manager. MySQL and MongoDB images come from Docker Hub through Podman.
 
 ## Design decisions that protect you
 
@@ -28,6 +37,12 @@ Known and intentional trade-offs:
   `pkexec` running the distribution's package manager. For the last one, the
   privileged step receives module names only and works out the package list
   itself, so no package names can be injected.
+* The addons keep to this: their servers run as your user (MySQL and MongoDB
+  in rootless Podman, published on `127.0.0.1` only). The one root step,
+  installing a distribution's Node.js version, runs `pkexec dnf` with a
+  package name built from a version number that is checked to be digits only.
+  npm package names typed into the panel are checked before npm sees them -
+  no options, paths, URLs or git sources.
 
 ## Reporting a vulnerability
 
