@@ -38,6 +38,9 @@ behaves exactly as 1.0.
   "Node.js version…" per app, `lamppost app nodes|node-install|node-remove|use-node`.
 * A default Node.js for apps: "Make default" in the Node.js dialog or
   `lamppost app default-node`; apps without their own choice follow it.
+* The Node.js dialog asks the distribution and nodejs.org at the same time,
+  says so when nodejs.org cannot be reached, and an app whose Node.js
+  version was removed is marked in its row.
 * Add packages: npm packages into an app from a text field, or a plain
   `npm install` - `lamppost app install`. Only registry package names are
   accepted.

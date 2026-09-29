@@ -59,6 +59,11 @@ impl WebApp {
         format!("http://127.0.0.1:{}/", self.port.unwrap_or_default())
     }
 
+    /// Its own Node.js choice points at a version that is gone.
+    pub fn node_missing(&self) -> bool {
+        !self.node.is_empty() && !Path::new(&self.node).exists()
+    }
+
     /// "Node 26.10.0", "Node 24 (distribution)" - from the path, no program run
     pub fn node_label(&self) -> Option<String> {
         if self.node.is_empty() {

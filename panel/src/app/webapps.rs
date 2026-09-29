@@ -44,6 +44,8 @@ pub(super) struct AppsState {
     runtimes: Vec<Runtime>,
     available: Vec<Runtime>,
     nodes_loading: bool,
+    /// the last full list could not reach nodejs.org
+    nodejs_org_unreachable: bool,
     /// the version being installed or removed
     node_busy: Option<String>,
     node_error: String,
@@ -126,6 +128,7 @@ impl AppsState {
             runtimes: Vec::new(),
             available: Vec::new(),
             nodes_loading: false,
+            nodejs_org_unreachable: false,
             node_busy: None,
             node_error: String::new(),
             choose: (String::new(), String::new()),
@@ -256,6 +259,7 @@ impl App {
                     self.apps.runtimes = installed;
                     if !args.iter().any(|a| a == "--installed") {
                         self.apps.available = available;
+                        self.apps.nodejs_org_unreachable = output.contains("nodejs_org = unreachable");
                     }
                 } else if !args.iter().any(|a| a == "--installed") {
                     self.apps.node_error = output.trim().to_string();
@@ -515,11 +519,14 @@ impl App {
             let mut text_ui = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(Layout::top_down(Align::Min)));
             text_ui.spacing_mut().item_spacing.y = 1.0;
             text_ui.add(egui::Label::new(RichText::new(&name).font(FontId::new(14.5, theme::bold())).color(p.text)).truncate());
+            let missing = app.node_missing();
             let subtitle = match app.node_label() {
+                Some(_) if missing => format!("its Node.js is gone - choose another  ·  {}", app.path),
                 Some(node) => format!("{node}  ·  {}", app.path),
                 None => app.path.clone(),
             };
-            text_ui.add(egui::Label::new(RichText::new(subtitle).size(11.5).color(p.muted)).truncate());
+            let colour = if missing { p.red } else { p.muted };
+            text_ui.add(egui::Label::new(RichText::new(subtitle).size(11.5).color(colour)).truncate());
             response.on_hover_text(format!("{}\n{}", app.path, app.command));
 
             let (status, colour) = match busy {
@@ -1224,9 +1231,19 @@ impl App {
                     ui.spinner();
                     muted(ui, &p, "Asking your distribution and nodejs.org…");
                 });
-            } else if app.apps.available.is_empty() {
-                ui.add_space(8.0);
-                muted(ui, &p, "Nothing newer to install.");
+            } else {
+                if app.apps.nodejs_org_unreachable {
+                    ui.add_space(8.0);
+                    ui.label(
+                        RichText::new("nodejs.org could not be reached - its versions are missing here. Try again later.")
+                            .size(12.0)
+                            .color(p.red),
+                    );
+                }
+                if app.apps.available.is_empty() && !app.apps.nodejs_org_unreachable {
+                    ui.add_space(8.0);
+                    muted(ui, &p, "Nothing newer to install.");
+                }
             }
             for (index, runtime) in app.apps.available.clone().iter().enumerate() {
                 node_row(ui, &p, index, runtime, |ui| {

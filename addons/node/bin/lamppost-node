@@ -608,6 +608,11 @@ cmd_nodes() {
     done
     [ $installed_only -eq 1 ] && return 0
 
+    # nodejs.org is asked in the background while the distribution is asked
+    local official
+    official=$(mktemp) || return 1
+    node_arch >/dev/null && official_releases > "$official" 2>/dev/null &
+
     # the distribution's newer versions (Fedora packages them side by side);
     # older ones than its default are left out
     local default_major
@@ -624,11 +629,15 @@ cmd_nodes() {
         done
     fi
     # official builds
-    node_arch >/dev/null || return 0
-    official_releases | while read -r ver lts; do
+    wait
+    if node_arch >/dev/null && [ ! -s "$official" ]; then
+        printf '[status]\nnodejs_org = unreachable\n\n'
+    fi
+    while read -r ver lts; do
         [ -d "$NODES/v$ver" ] && continue
         printf '[available:v%s]\nid = v%s\nversion = %s\nsource = nodejs.org\nlts = %s\n\n' "$ver" "$ver" "$ver" "$lts"
-    done
+    done < "$official"
+    rm -f "$official"
 }
 
 cmd_node_install() {
