@@ -49,6 +49,10 @@ engine_backup() {  # <path without extension>: prints the file written
     fi
 }
 
+engine_restore() {  # <backup file>: a copy made with .backup
+    "$SQLITE_BIN" "$(sqlite_file)" ".restore '$1'"
+}
+
 engine_shell_cmd() { CMD=("$SQLITE_BIN" "$(sqlite_file)"); }
 
 engine_conn_string() { sqlite_file; }

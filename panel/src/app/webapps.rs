@@ -6,7 +6,7 @@ use super::{App, Dialog, Msg};
 use crate::addons::Addon;
 use crate::apps::{self, NodeInfo, WebApp};
 use crate::settings::{which, Look};
-use crate::widgets::{card, cell, filled_button, heading, muted, plain_button, section, switch, tile};
+use crate::widgets::{card, cell, error_box, filled_button, heading, muted, plain_button, section, switch, tile};
 use crate::{addons, cli, databases, theme};
 use eframe::egui::{self, Align, FontId, Layout, RichText, Vec2};
 use std::time::{Duration, Instant};
@@ -665,17 +665,7 @@ impl App {
                 let install = app.apps.node.as_ref().map(|n| n.install.clone()).unwrap_or_default();
                 ui.label(RichText::new(format!("Node.js is not installed. {install}")).size(12.0).color(p.red));
             }
-            if !app.apps.add.error.is_empty() {
-                ui.add_space(6.0);
-                egui::Frame::new()
-                    .fill(p.red_soft)
-                    .corner_radius(egui::CornerRadius::same(if look == Look::Classic { 2 } else { 8 }))
-                    .inner_margin(egui::Margin::same(10))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.label(RichText::new(&app.apps.add.error).font(FontId::monospace(12.0)).color(p.red));
-                    });
-            }
+            error_box(ui, &p, look, &app.apps.add.error);
 
             ui.add_space(12.0);
             let ready = databases::valid_name(&name)
@@ -908,7 +898,7 @@ impl App {
     }
 
     pub(super) fn packages_dialog(&mut self, ctx: &egui::Context) {
-        self.modal(ctx, "app-packages", 520.0, |app, ui| {
+        self.modal(ctx, "app-packages", 560.0, |app, ui| {
             let (p, look) = (app.palette, app.look);
             let name = app.apps.packages.app.clone();
             let path = app.apps.apps.iter().find(|a| a.name == name).map(|a| a.path.clone()).unwrap_or_default();
@@ -978,24 +968,6 @@ impl App {
             });
         });
     }
-}
-
-/// A command's error output in a red box (dialogs).
-fn error_box(ui: &mut egui::Ui, p: &crate::theme::Palette, look: Look, text: &str) {
-    if text.is_empty() {
-        return;
-    }
-    ui.add_space(6.0);
-    egui::Frame::new()
-        .fill(p.red_soft)
-        .corner_radius(egui::CornerRadius::same(if look == Look::Classic { 2 } else { 8 }))
-        .inner_margin(egui::Margin::same(10))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            egui::ScrollArea::vertical().max_height(140.0).show(ui, |ui| {
-                ui.label(RichText::new(text).font(FontId::monospace(12.0)).color(p.red));
-            });
-        });
 }
 
 /// The rule lamppost-node applies: a registry package, "name" or

@@ -7,6 +7,7 @@
 #   lamppost db start|stop|restart [name...]    no name: every instance
 #   lamppost db status [name]                   state as INI, for scripts
 #   lamppost db backup <name>                   into the instance's backups/
+#   lamppost db restore <name> [backup file]    the newest backup, or that one
 #   lamppost db remove <name>                   stop, then move to .trash/
 #   lamppost db shell <name>                    the engine's command-line client
 #   lamppost db admin <name>                    print the web admin address
@@ -35,7 +36,7 @@ ENGINES=(postgresql sqlite mariadb mysql mongodb)
 . "$PREFIX/addon-lib.sh"
 
 usage() {
-    sed -n '3,17p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '3,18p' "$0" | sed 's/^# \{0,1\}//'
     exit 2
 }
 
@@ -48,7 +49,7 @@ usage() {
 # instance loaded by use_instance: NAME, DIR, INI, PORT.
 DRIVER_FUNCTIONS=(engine_packages engine_available engine_version engine_init
                   engine_start engine_stop engine_is_running engine_backup
-                  engine_shell_cmd engine_conn_string)
+                  engine_restore engine_shell_cmd engine_conn_string)
 
 load_engine() {  # <engine>
     local f
@@ -269,6 +270,52 @@ cmd_backup() {
     return $rc
 }
 
+# The newest backup in the instance's backups/ - a real one, not the copy a
+# restore makes of the state before it (those can be named explicitly).
+newest_backup() {
+    local f newest=""
+    for f in "$DIR"/backups/*; do
+        [ -f "$f" ] || continue
+        case "$f" in *-before-restore.*) continue ;; esac
+        if [ -z "$newest" ] || [ "$f" -nt "$newest" ]; then newest=$f; fi
+    done
+    [ -n "$newest" ] && echo "$newest"
+}
+
+# Restoring replaces what is there, so the current state is backed up first:
+# a wrong restore is undone by restoring that one.
+cmd_restore() {
+    [ $# -ge 1 ] && [ $# -le 2 ] || usage
+    use_instance "$1" || exit $?
+    engine_available || { not_installed; exit 3; }
+    local file=${2:-} started=0 before rc=0
+    if [ -z "$file" ]; then
+        file=$(newest_backup) || { lp_err "$NAME has no backups yet (make one with: lamppost db backup $NAME)"; exit 1; }
+    fi
+    [ -f "$file" ] || { lp_err "no backup file $file"; exit 1; }
+    file=$(cd -- "$(dirname -- "$file")" && pwd)/$(basename -- "$file")
+    if [ "$ENGINE_KIND" != file ] && ! engine_is_running >/dev/null; then
+        echo "Starting $NAME for the restore..."
+        engine_start || { lp_err "$NAME failed to start - see $DIR/logs/"; exit 1; }
+        started=1
+    fi
+    echo "Backing up the current state first..."
+    before=$(engine_backup "$DIR/backups/$NAME-$(date +%Y%m%d-%H%M%S)-before-restore") ||
+        { lp_err "the safety backup failed - nothing was restored"; exit 1; }
+    echo "Restoring $(basename -- "$file")..."
+    if engine_restore "$file"; then
+        echo "Restored $NAME from $(basename -- "$file"). The state before is in $(basename -- "$before")."
+    else
+        lp_err "restoring $NAME failed; the state before is in $before"
+        rc=1
+    fi
+    if [ $started -eq 1 ]; then
+        echo "Stopping $NAME again..."
+        engine_stop || rc=1
+    fi
+    return $rc
+}
+
 cmd_remove() {
     [ $# -eq 1 ] || usage
     use_instance "$1" || exit $?
@@ -435,6 +482,7 @@ case "$cmd" in
     restart) cmd_stop "$@"; cmd_start "$@"; exit $? ;;
     status)  [ $# -le 1 ] || usage; cmd_status "$@" ;;
     backup)  cmd_backup "$@"; exit $? ;;
+    restore) cmd_restore "$@"; exit $? ;;
     remove)  cmd_remove "$@" ;;
     shell)   cmd_shell "$@" ;;
     admin)   cmd_admin "$@" ;;

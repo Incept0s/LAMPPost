@@ -104,8 +104,7 @@ engine_is_running() {  # prints the postmaster's PID
 }
 
 # pg_dumpall, not pg_dump: an instance is a whole cluster, and pg_dump saves
-# a single database without the roles. Restore with:
-#   gunzip -c <file> | lamppost db shell <name>
+# a single database without the roles.
 engine_backup() {  # <path without extension>: prints the file written
     local file=$1.sql.gz
     if "$PG_BINDIR/pg_dumpall" -h "$DIR/run" -p "$PORT" -U "$PG_SUPERUSER" --clean --if-exists |
@@ -115,6 +114,15 @@ engine_backup() {  # <path without extension>: prints the file written
         rm -f "$file"
         return 1
     fi
+}
+
+engine_restore() {  # <backup file>: a pg_dumpall .sql.gz
+    # --clean in the dump drops and recreates each database; the role
+    # "postgres" itself cannot be dropped while connected, which psql reports
+    # and skips
+    gunzip -c "$1" | "$PG_BINDIR/psql" -q -h "$DIR/run" -p "$PORT" -U "$PG_SUPERUSER" postgres 2>&1 >/dev/null |
+        grep -vE 'current user cannot be dropped|role "postgres" already exists' >&2
+    return "${PIPESTATUS[1]}"
 }
 
 engine_shell_cmd() {

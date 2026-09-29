@@ -308,7 +308,8 @@ cmd_list() {
     local n names=()
     mapfile -t names < <(lp_instances)
     if [ ${#names[@]} -eq 0 ]; then
-        echo "No apps. Add one with: lamppost app add <name> --path <project folder>"
+        echo "No apps. Create one with: lamppost app new <name> --template react"
+        echo "or add an existing project with: lamppost app add <name> --path <project folder>"
         return 0
     fi
     printf '%-20s %-6s %-8s %-9s %s\n' NAME PORT STATE AUTOSTART PATH
@@ -394,7 +395,8 @@ cmd_install() {
     done
     [ -f "$APP_PATH/package.json" ] || { lp_err "$APP_PATH has no package.json"; exit 1; }
     node=$(app_node)
-    [ -x "$node" ] && [ -x "$(dirname "$node")/npm" ] || { node_missing; exit 3; }
+    [ -x "$node" ] || { node_missing; exit 3; }
+    [ -x "$(dirname "$node")/npm" ] || { lp_err "there is no npm next to $node - install npm (sudo $(package_tool) install npm)"; exit 3; }
     if [ ${#packages[@]} -eq 0 ]; then
         echo "Installing the packages of $NAME..."
         (cd "$APP_PATH" && npm_quiet "npm install failed in $APP_PATH" "$node" install) || exit 1
@@ -432,6 +434,11 @@ cmd_new() {
     printf '%s\n' "${TEMPLATES[@]}" | grep -qx -- "$template" ||
         { lp_err "unknown template '$template' (templates: ${TEMPLATES[*]})"; exit 2; }
     [ ! -e "$ROOT/$name" ] || { lp_err "an app named '$name' already exists"; exit 1; }
+    # everything that can be wrong is checked before anything is downloaded
+    if [ -n "$port" ]; then
+        local why
+        why=$(lp_port_usable "$port") || { lp_err "port $port cannot be used: $why"; exit 1; }
+    fi
     mkdir -p "$parent" || exit 1
     parent=$(cd -- "$parent" && pwd)
     dir=$parent/$name
@@ -444,8 +451,15 @@ cmd_new() {
         exit 1
     [ -f "$dir/package.json" ] || { lp_err "npm create vite did not create $dir"; exit 1; }
     echo "Installing its packages..."
-    (cd "$dir" && npm_quiet "npm install failed in $dir" "$node" install) || exit 1
+    local installed=1
+    (cd "$dir" && npm_quiet "npm install failed in $dir" "$node" install) || installed=0
+    # the project exists now: add it either way, so a failed download (no
+    # network) is repaired with "install" instead of starting over
     cmd_add "$name" --path "$dir" ${port:+--port "$port"} "${autostart[@]}"
+    if [ $installed -eq 0 ]; then
+        lp_err "$name was created and added, but its packages are missing. Install them with: lamppost app install $name"
+        exit 1
+    fi
 }
 
 cmd=${1:-}

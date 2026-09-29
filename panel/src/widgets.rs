@@ -142,11 +142,16 @@ pub fn cell<R>(ui: &mut egui::Ui, width: f32, right: bool, add: impl FnOnce(&mut
 }
 
 /// A small rounded label sized to its text (scope, module, conflict).
+/// True in the Classic look: the theme gives its widgets small corners.
+fn squared(ui: &egui::Ui) -> bool {
+    ui.visuals().widgets.noninteractive.corner_radius.nw <= 3
+}
+
 pub fn tag(ui: &mut egui::Ui, text: &str, fg: Color32, bg: Color32) -> egui::Response {
     let galley = ui.painter().layout_no_wrap(text.to_string(), FontId::new(11.5, semibold()), fg);
     let size = galley.size() + Vec2::new(16.0, 6.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
-    ui.painter().rect_filled(rect, CornerRadius::same(9), bg);
+    ui.painter().rect_filled(rect, CornerRadius::same(if squared(ui) { 2 } else { 9 }), bg);
     ui.painter().galley(rect.center() - galley.size() / 2.0, galley, fg);
     response
 }
@@ -229,7 +234,9 @@ pub fn segmented<T: PartialEq + Copy>(
     let width: f32 = galleys.iter().map(|g| g.size().x + pad.x * 2.0).sum::<f32>() + 4.0;
     let height = galleys.iter().map(|g| g.size().y).fold(0.0, f32::max) + pad.y * 2.0 + 4.0;
     let (outer, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
-    ui.painter().rect(outer, CornerRadius::same(10), p.card_alt, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
+    // rounded in the modern look, nearly square in the classic one
+    let (outer_radius, inner_radius) = if squared(ui) { (3, 2) } else { (10, 8) };
+    ui.painter().rect(outer, CornerRadius::same(outer_radius), p.card_alt, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
 
     let mut changed = false;
     let mut x = outer.left() + 2.0;
@@ -240,10 +247,10 @@ pub fn segmented<T: PartialEq + Copy>(
         let response = ui.interact(rect, ui.id().with(label), if enabled { Sense::click() } else { Sense::hover() });
         let selected = *value == *option;
         if selected {
-            ui.painter().rect_filled(rect, CornerRadius::same(8), p.card);
-            ui.painter().rect_stroke(rect, CornerRadius::same(8), Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
+            ui.painter().rect_filled(rect, CornerRadius::same(inner_radius), p.card);
+            ui.painter().rect_stroke(rect, CornerRadius::same(inner_radius), Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
         } else if response.hovered() && enabled {
-            ui.painter().rect_filled(rect, CornerRadius::same(8), p.hover_fill());
+            ui.painter().rect_filled(rect, CornerRadius::same(inner_radius), p.hover_fill());
         }
         let colour = if !enabled { p.faint } else if selected { p.accent } else { p.muted };
         let text = ui.painter().layout_no_wrap(label.to_string(), font.clone(), colour);
@@ -302,4 +309,34 @@ pub fn tile(ui: &mut egui::Ui, p: &Palette, look: Look, width: f32, caption: &st
         FontId::new(20.0, crate::theme::bold()),
         if alert { p.red } else { p.text },
     );
+}
+
+/// A command's error output in a red box, for the dialogs.
+pub fn error_box(ui: &mut egui::Ui, p: &Palette, look: Look, text: &str) {
+    if text.is_empty() {
+        return;
+    }
+    ui.add_space(6.0);
+    egui::Frame::new()
+        .fill(p.red_soft)
+        .corner_radius(CornerRadius::same(if look == Look::Classic { 2 } else { 8 }))
+        .inner_margin(egui::Margin::same(10))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            egui::ScrollArea::vertical().max_height(140.0).show(ui, |ui| {
+                ui.label(RichText::new(text).font(FontId::monospace(12.0)).color(p.red));
+            });
+        });
+}
+
+/// A highlighted explanation in a dialog (for example why Podman is used).
+pub fn note_box(ui: &mut egui::Ui, p: &Palette, look: Look, text: &str) {
+    egui::Frame::new()
+        .fill(p.accent_soft)
+        .corner_radius(CornerRadius::same(if look == Look::Classic { 2 } else { 8 }))
+        .inner_margin(egui::Margin::same(10))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(RichText::new(text).size(12.0).color(p.text));
+        });
 }

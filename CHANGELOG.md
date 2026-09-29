@@ -36,6 +36,9 @@ behaves exactly as 1.0.
   `npm install` - `lamppost app install`. Only registry package names are
   accepted.
 * `./install.sh --with-db` and `--with-node` for source installs.
+* Restore: "Restore a backup…" in an instance's menu and `lamppost db
+  restore <name> [file]` for all five engines; the current state is backed
+  up first, so every restore can be undone.
 * Logs of database instances and apps move to `<log>.1` at start once they
   pass 5 MB.
 * The title bar also counts running databases and apps.
@@ -54,6 +57,11 @@ behaves exactly as 1.0.
   moment after it opened.
 * A long status in the title bar no longer runs over the title in narrow
   windows.
+* The Classic look keeps square corners on tags and segmented controls, and
+  the dialogs share one width and one style for errors and notes.
+* `lamppost app new` checks the port before downloading anything, and adds
+  the project even when its npm install fails (repair with `lamppost app
+  install`).
 
 ## [1.0] - 2026-09-26
 

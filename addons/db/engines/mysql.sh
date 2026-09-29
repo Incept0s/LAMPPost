@@ -28,7 +28,6 @@ engine_start() {
     container_wait 120 podman exec "$(container_name)" mysqladmin -h 127.0.0.1 -u root ping --silent
 }
 
-# Restore with: gunzip -c <file> | lamppost db shell <name>
 engine_backup() {  # <path without extension>: prints the file written
     local file=$1.sql.gz
     if podman exec "$(container_name)" mysqldump -h 127.0.0.1 -u root --all-databases \
@@ -38,6 +37,10 @@ engine_backup() {  # <path without extension>: prints the file written
         rm -f "$file"
         return 1
     fi
+}
+
+engine_restore() {  # <backup file>: a mysqldump .sql.gz
+    gunzip -c "$1" | podman exec -i "$(container_name)" mysql -h 127.0.0.1 -u root
 }
 
 engine_shell_cmd() { CMD=(container_exec mysql -h 127.0.0.1 -u root); }

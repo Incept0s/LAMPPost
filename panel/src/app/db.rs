@@ -7,7 +7,7 @@ use super::{App, Dialog, Msg};
 use crate::addons::Addon;
 use crate::databases::{self, EngineInfo, Instance, Kind};
 use crate::settings::Look;
-use crate::widgets::{card, cell, filled_button, heading, muted, plain_button, section, segmented, switch, tag, tile};
+use crate::widgets::{card, cell, error_box, filled_button, heading, muted, note_box, plain_button, section, segmented, switch, tag, tile};
 use crate::{addons, cli, theme};
 use eframe::egui::{self, Align, FontId, Layout, RichText, Vec2};
 use std::collections::{HashMap, HashSet};
@@ -46,6 +46,7 @@ pub(super) struct DbState {
     new: NewDb,
     /// the instance waiting for "Move to trash" to be confirmed
     trash: String,
+    restore: Restore,
     /// the port button that was just clicked, for its "Copied" feedback
     copied: Option<(String, Instant)>,
     sizer: Option<crossbeam_channel::Sender<()>>,
@@ -53,6 +54,17 @@ pub(super) struct DbState {
     containers: HashSet<String>,
     watcher: Option<crossbeam_channel::Sender<()>>,
     autostarted: bool,
+}
+
+/// "Restore a backup": the instance's backups, newest first.
+#[derive(Default)]
+struct Restore {
+    name: String,
+    /// (file, size, when as text, made by a restore before it ran)
+    backups: Vec<(std::path::PathBuf, u64, String, bool)>,
+    selected: usize,
+    restoring: bool,
+    error: String,
 }
 
 #[derive(Default)]
@@ -78,6 +90,7 @@ impl DbState {
             filter: 0,
             new: NewDb::default(),
             trash: String::new(),
+            restore: Restore::default(),
             copied: None,
             sizer: None,
             containers: HashSet::new(),
@@ -109,6 +122,7 @@ enum RowAction {
     Logs(String),
     Folder(String),
     Trash(String),
+    Restore(String),
 }
 
 impl App {
@@ -183,6 +197,7 @@ impl App {
             "start" => Some("Starting"),
             "stop" => Some("Stopping"),
             "backup" => Some("Backing up"),
+            "restore" => Some("Restoring"),
             "remove" => Some("Removing"),
             _ => None,
         };
@@ -243,6 +258,16 @@ impl App {
                     self.db.new.error = output.trim().to_string();
                 }
             }
+            "restore" => {
+                self.db.restore.restoring = false;
+                if code == 0 {
+                    if self.dialog == Dialog::RestoreDatabase {
+                        self.dialog = Dialog::None;
+                    }
+                } else {
+                    self.db.restore.error = output.trim().to_string();
+                }
+            }
             "admin" if code == 0 => {
                 if let Some(url) = output.lines().map(str::trim).find(|l| l.starts_with("http")) {
                     self.log(&source, format!("Opening {url}"));
@@ -272,7 +297,7 @@ impl App {
                 instance.busy = None;
             }
         }
-        if matches!(verb, "create" | "backup" | "remove") {
+        if matches!(verb, "create" | "backup" | "restore" | "remove") {
             self.db.poke_sizer();
         }
         if matches!(verb, "start" | "stop" | "backup" | "remove") {
@@ -594,6 +619,10 @@ impl App {
                     actions.push(RowAction::Backup(name.clone()));
                     ui.close();
                 }
+                if ui.add_enabled(busy.is_none(), egui::Button::new("Restore a backup…")).clicked() {
+                    actions.push(RowAction::Restore(name.clone()));
+                    ui.close();
+                }
                 if ui.add_enabled(has_log, egui::Button::new("Open logs")).clicked() {
                     actions.push(RowAction::Logs(name.clone()));
                     ui.close();
@@ -669,6 +698,19 @@ impl App {
                     cli::open_path(&instance.dir);
                 }
             }
+            RowAction::Restore(name) => {
+                let backups = self
+                    .db
+                    .instances
+                    .iter()
+                    .find(|i| i.name == name)
+                    .map(|i| list_backups(&i.dir.join("backups")))
+                    .unwrap_or_default();
+                // preselect the newest real backup, not a copy a restore made
+                let selected = backups.iter().position(|b| !b.3).unwrap_or(0);
+                self.db.restore = Restore { name, backups, selected, ..Restore::default() };
+                self.dialog = Dialog::RestoreDatabase;
+            }
             RowAction::Trash(name) => {
                 self.db.trash = name;
                 self.dialog = Dialog::TrashDatabase;
@@ -678,7 +720,7 @@ impl App {
 
     // ------------------------------------------------------------ dialogs
     pub(super) fn new_database_dialog(&mut self, ctx: &egui::Context) {
-        self.modal(ctx, "new-database", 540.0, |app, ui| {
+        self.modal(ctx, "new-database", 560.0, |app, ui| {
             let (p, look) = (app.palette, app.look);
             heading(ui, &p, "New database");
             muted(ui, &p, "A new instance with its own folder, data and port. It runs as your user on 127.0.0.1.");
@@ -735,22 +777,16 @@ impl App {
                 }
                 if let Some(engine) = app.selected_engine().cloned() {
                     if engine.kind == Kind::Container {
-                        egui::Frame::new()
-                            .fill(p.accent_soft)
-                            .corner_radius(egui::CornerRadius::same(if look == Look::Classic { 2 } else { 8 }))
-                            .inner_margin(egui::Margin::same(10))
-                            .show(ui, |ui| {
-                                ui.set_width(ui.available_width());
-                                ui.label(
-                                    RichText::new(format!(
-                                        "{} LAMPPost otherwise uses only your distribution's packages. The image is \
-                                         downloaded when you create the first {} instance.",
-                                        engine.note, engine.label
-                                    ))
-                                    .size(12.0)
-                                    .color(p.text),
-                                );
-                            });
+                        note_box(
+                            ui,
+                            &p,
+                            look,
+                            &format!(
+                                "{} LAMPPost otherwise uses only your distribution's packages. The image is \
+                                 downloaded when you create the first {} instance.",
+                                engine.note, engine.label
+                            ),
+                        );
                     }
                     if engine.installed {
                         let how = match engine.kind {
@@ -799,17 +835,7 @@ impl App {
             };
             ui.label(RichText::new(preview).font(FontId::monospace(12.5)).color(p.text));
 
-            if !app.db.new.error.is_empty() {
-                ui.add_space(6.0);
-                egui::Frame::new()
-                    .fill(p.red_soft)
-                    .corner_radius(egui::CornerRadius::same(if look == Look::Classic { 2 } else { 8 }))
-                    .inner_margin(egui::Margin::same(10))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.label(RichText::new(&app.db.new.error).font(FontId::monospace(12.0)).color(p.red));
-                    });
-            }
+            error_box(ui, &p, look, &app.db.new.error);
 
             ui.add_space(12.0);
             let ready = databases::valid_name(&name)
@@ -877,6 +903,96 @@ impl App {
         });
     }
 
+    pub(super) fn restore_database_dialog(&mut self, ctx: &egui::Context) {
+        self.modal(ctx, "restore-database", 560.0, |app, ui| {
+            let (p, look) = (app.palette, app.look);
+            let name = app.db.restore.name.clone();
+            heading(ui, &p, &format!("Restore {name}"));
+            muted(ui, &p, "Replaces its data with a backup. The current state is backed up first, so this can be undone.");
+            ui.spacing_mut().item_spacing.y = 0.0;
+            section(ui, &p, "BACKUPS");
+            if app.db.restore.backups.is_empty() {
+                ui.add_space(8.0);
+                muted(ui, &p, "No backups yet. Make one with Back up now in the same menu.");
+            }
+            let busy = app.db.restore.restoring;
+            egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
+                for index in 0..app.db.restore.backups.len() {
+                    let (file, size, when, before) = app.db.restore.backups[index].clone();
+                    let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), egui::Sense::hover());
+                    let selected = app.db.restore.selected == index;
+                    if selected {
+                        ui.painter().rect_filled(row, egui::CornerRadius::same(6), p.accent_soft);
+                    } else if ui.rect_contains_pointer(row) && !busy {
+                        ui.painter().rect_filled(row, egui::CornerRadius::same(6), p.hover_fill());
+                    } else if index % 2 == 1 {
+                        ui.painter().rect_filled(row, egui::CornerRadius::same(6), p.card_alt);
+                    }
+                    let mut line = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(row.shrink2(Vec2::new(10.0, 0.0)))
+                            .layout(Layout::left_to_right(Align::Center)),
+                    );
+                    line.spacing_mut().item_spacing.x = 8.0;
+                    let file_name = file.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
+                    cell(&mut line, 150.0, false, |ui| {
+                        ui.label(RichText::new(&when).color(if selected { p.accent } else { p.text }));
+                    });
+                    cell(&mut line, 70.0, true, |ui| {
+                        ui.label(RichText::new(databases::human_size(size)).size(12.5).color(p.muted));
+                    });
+                    // the tag on the right first; the file name takes the rest
+                    line.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if before {
+                            tag(ui, "before a restore", p.muted, p.card_alt);
+                        }
+                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                            ui.add(
+                                egui::Label::new(RichText::new(&file_name).font(FontId::monospace(11.5)).color(p.muted))
+                                    .truncate()
+                                    .sense(egui::Sense::empty()),
+                            );
+                        });
+                    });
+                    // the click area goes on top of the row's contents, so a
+                    // click anywhere on the row selects it
+                    let response = ui
+                        .interact(row, ui.id().with(("backup", index)), egui::Sense::click())
+                        .on_hover_text(file.display().to_string());
+                    if response.clicked() && !busy {
+                        app.db.restore.selected = index;
+                    }
+                }
+            });
+            if busy {
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    muted(ui, &p, "Backing up the current state, then restoring…");
+                });
+            }
+            error_box(ui, &p, look, &app.db.restore.error);
+
+            ui.add_space(14.0);
+            let ready = !app.db.restore.backups.is_empty() && !busy;
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let label = if busy { "Restoring…" } else { "Restore" };
+                let fill = if ready { p.accent_btn } else { p.faint };
+                if filled_button(ui, &p, look, label, fill, 110.0).clicked()
+                    && ready
+                    && let Some((file, ..)) = app.db.restore.backups.get(app.db.restore.selected).cloned()
+                {
+                    app.db.restore.restoring = true;
+                    app.db.restore.error.clear();
+                    app.db_run("restore", vec![name.clone(), file.display().to_string()]);
+                }
+                if plain_button(ui, "Cancel", 90.0).clicked() {
+                    app.dialog = Dialog::None;
+                }
+            });
+        });
+    }
+
     pub(super) fn trash_database_dialog(&mut self, ctx: &egui::Context) {
         self.modal(ctx, "trash-database", 460.0, |app, ui| {
             let (p, look) = (app.palette, app.look);
@@ -934,4 +1050,28 @@ impl App {
             }
         });
     }
+}
+
+/// The files in an instance's backups/ folder, newest first.
+fn list_backups(dir: &std::path::Path) -> Vec<(std::path::PathBuf, u64, String, bool)> {
+    let mut found: Vec<(std::time::SystemTime, std::path::PathBuf, u64)> = std::fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter_map(|e| {
+                    let meta = e.metadata().ok().filter(|m| m.is_file())?;
+                    Some((meta.modified().ok()?, e.path(), meta.len()))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    found.sort_by_key(|b| std::cmp::Reverse(b.0));
+    found
+        .into_iter()
+        .map(|(time, path, size)| {
+            let when = chrono::DateTime::<chrono::Local>::from(time).format("%Y-%m-%d  %H:%M:%S").to_string();
+            let before = path.to_string_lossy().contains("-before-restore.");
+            (path, size, when, before)
+        })
+        .collect()
 }

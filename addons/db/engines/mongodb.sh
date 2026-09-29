@@ -23,8 +23,6 @@ engine_start() {
     container_wait 60 podman exec "$(container_name)" mongosh --quiet --eval 'db.runCommand({ ping: 1 }).ok'
 }
 
-# Restore with:
-#   podman exec -i lamppost-<name> mongorestore --archive --gzip --drop < <file>
 engine_backup() {  # <path without extension>: prints the file written
     local file=$1.archive.gz
     if podman exec "$(container_name)" mongodump --archive --gzip --quiet > "$file"; then
@@ -33,6 +31,10 @@ engine_backup() {  # <path without extension>: prints the file written
         rm -f "$file"
         return 1
     fi
+}
+
+engine_restore() {  # <backup file>: a mongodump --archive --gzip
+    podman exec -i "$(container_name)" mongorestore --archive --gzip --drop --quiet < "$1"
 }
 
 engine_shell_cmd() { CMD=(container_exec mongosh --quiet); }

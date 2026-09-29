@@ -116,7 +116,6 @@ engine_stop() {  # SIGTERM is a clean shutdown
     return 1
 }
 
-# Restore with: gunzip -c <file> | lamppost db shell <name>
 engine_backup() {  # <path without extension>: prints the file written
     local file=$1.sql.gz
     if "$MARIADB_DUMP" --socket="$DIR/run/mysqld.sock" -u root --all-databases \
@@ -126,6 +125,10 @@ engine_backup() {  # <path without extension>: prints the file written
         rm -f "$file"
         return 1
     fi
+}
+
+engine_restore() {  # <backup file>: a mariadb-dump .sql.gz
+    gunzip -c "$1" | "$MARIADB_CLIENT" --socket="$DIR/run/mysqld.sock" -u root
 }
 
 engine_shell_cmd() {

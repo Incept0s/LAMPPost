@@ -203,6 +203,7 @@ of truth for it.
 /opt/lamppost/lamppost db start shop                          # or: lamppost db start (all)
 /opt/lamppost/lamppost db list
 /opt/lamppost/lamppost db backup shop                         # into databases/shop/backups/
+/opt/lamppost/lamppost db restore shop                        # the newest backup (or name a file)
 /opt/lamppost/lamppost db shell shop                          # psql, mariadb, sqlite3, mysql or mongosh
 /opt/lamppost/lamppost db remove shop                         # stop, then move to databases/.trash/
 ```
@@ -215,9 +216,10 @@ of truth for it.
   and the `root` user of MariaDB and MySQL have none, and MongoDB runs without
   authentication. All of it is reachable from `127.0.0.1` only.
 * **Backups** are complete dumps: `pg_dumpall`, `mariadb-dump`/`mysqldump
-  --all-databases`, SQLite's online `.backup`, `mongodump --archive`. Restore
-  with `gunzip -c <backup> | lamppost db shell <name>`, for MongoDB with
-  `podman exec -i lamppost-<name> mongorestore --archive --gzip --drop < <backup>`.
+  --all-databases`, SQLite's online `.backup`, `mongodump --archive`.
+  **Restore a backup…** in an instance's menu (or `lamppost db restore`) puts
+  one back. The current state is backed up first, so a restore can be undone
+  by restoring that copy.
 * **Removing never deletes.** The folder moves to `databases/.trash/`; delete
   it there when you are sure.
 * **Admin**: MariaDB instances get their own entries in LAMPPost's phpMyAdmin.
