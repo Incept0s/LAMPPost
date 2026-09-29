@@ -51,6 +51,8 @@ manager, never shipped by LAMPPost:
 | Podman (lamppost-db, for MySQL and MongoDB) | `podman` | Apache License 2.0 |
 | Node.js and npm (lamppost-node) | `nodejs`, `npm` | MIT; npm: Artistic License 2.0 |
 | Adminer (optional, for the Admin button) | `adminer` on Debian, or adminer.php from adminer.org | Apache License 2.0 or GPL-2.0 |
+| Official Node.js builds (optional, lamppost-node) | downloaded from nodejs.org on your computer when you choose one | MIT (and the licences listed in each build) |
+| Vite project templates (New app) | `npm create vite`, downloaded from the npm registry when you create an app | MIT; the created project is yours |
 
 MySQL (GPL-2.0) and MongoDB (Server Side Public License 1.0) are not
 installed or distributed by LAMPPost either: Podman downloads their official
@@ -68,7 +70,9 @@ of the PostgreSQL Community Association. MongoDB is a registered trademark of
 MongoDB, Inc. SQLite is a registered trademark of Hipp, Wyrick & Company, Inc.
 Node.js is a trademark of the OpenJS Foundation. npm is a trademark of npm,
 Inc. Docker is a trademark of Docker, Inc. React is a trademark of Meta
-Platforms, Inc. Other names are trademarks of their respective owners.
+Platforms, Inc. Vite, Vue, Svelte, Preact, Solid and Lit are named only to
+describe the project templates of `npm create vite`. Other names are
+trademarks of their respective owners.
 LAMPPost is an independent project and is **not**
 affiliated with, endorsed by, or derived from any of them. Their names are
 used here only to describe which software LAMPPost starts for you.
