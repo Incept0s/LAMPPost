@@ -36,6 +36,8 @@ behaves exactly as 1.0.
   (Fedora 20/22/24, one password prompt) or official nodejs.org builds
   (downloaded and SHA-256 checked, no password) - "Node.js…" in the Apps tab,
   "Node.js version…" per app, `lamppost app nodes|node-install|node-remove|use-node`.
+* A default Node.js for apps: "Make default" in the Node.js dialog or
+  `lamppost app default-node`; apps without their own choice follow it.
 * Add packages: npm packages into an app from a text field, or a plain
   `npm install` - `lamppost app install`. Only registry package names are
   accepted.

@@ -14,6 +14,7 @@
 #   lamppost app node-install <distro-24|26|v26.1.0>  from the distribution or nodejs.org
 #   lamppost app node-remove <v26.1.0>          a nodejs.org version no app uses
 #   lamppost app use-node <name> <id|default>   which Node.js an app runs with
+#   lamppost app default-node [<id>]            show or change the default Node.js
 #   lamppost app install <name> [--dev] [package...]
 #                                               npm install in the app's project
 #   lamppost app new <name> --template <t> [--in <folder>] [--port N] [--node <id>] [--autostart]
@@ -44,7 +45,7 @@ DEFAULT_COMMAND='npm run dev -- --host 127.0.0.1 --port $PORT --strictPort'
 . "$PREFIX/addon-lib.sh"
 
 usage() {
-    sed -n '3,23p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '3,24p' "$0" | sed 's/^# \{0,1\}//'
     exit 2
 }
 
@@ -80,10 +81,10 @@ names_or_all() {  # fills "names": the arguments, or every app
 # Apps run with the distribution's Node.js (its folder goes first on PATH), so
 # the panel and a terminal start them the same way. "node = <path>" in an
 # app's instance.ini picks another one.
-app_node() {
+app_node() {  # an app's own choice, or else the default
     local node
     node=$(ini_get "${INI:-/nonexistent}" node)
-    echo "${node:-${NODE_BIN:-}}"
+    if [ -n "$node" ]; then echo "$node"; else default_path; fi
 }
 
 node_missing() {
@@ -351,13 +352,17 @@ cmd_remove() {
     echo "Removed $NAME. The project folder $APP_PATH was not touched; its settings and logs are in $target."
 }
 
-cmd_node() {
-    local node=${NODE_BIN:-} npm=${NPM_BIN:-}
+cmd_node() {  # the default Node.js (and its npm) apps run with
+    local node npm
+    mkdir -p "$NODES" && distro_links
+    node=$(default_path)
+    npm=$(dirname "${node:-/nonexistent}")/npm
     echo "[node]"
+    echo "id = $(default_id)"
     echo "path = $node"
     echo "version = $([ -x "$node" ] && "$node" --version 2>/dev/null | tr -d v)"
     echo "npm = $npm"
-    echo "npm_version = $([ -x "$npm" ] && "$npm" --version 2>/dev/null)"
+    echo "npm_version = $([ -x "$npm" ] && PATH="$(dirname "$node"):$PATH" "$npm" --version 2>/dev/null)"
     echo "install = sudo $(package_tool) install nodejs npm"
     echo "next_port = $(lp_next_port "$BASE_PORT")"
 }
@@ -485,7 +490,10 @@ cmd_new() {
 #               /usr/bin/node-24 and npm-24; the folder links to them
 #   v26.1.0     an official build from nodejs.org, downloaded and checked
 #               against the SHA-256 sums nodejs.org publishes
-# "default" is the distribution's /usr/bin/node and needs no folder.
+# "distribution" is the distribution's own /usr/bin/node and needs no folder.
+#
+# Apps without their own choice follow the default: the distribution's, or
+# the one chosen with default-node (kept in /opt/lamppost/node/default.ini).
 NODES=$PREFIX/node
 
 node_version() { "$1" --version 2>/dev/null | tr -d v; }
@@ -521,18 +529,33 @@ distro_links() {  # link folders for the distribution's extra versions
 
 node_path() {  # <id>: the node binary of an installed version
     case "$1" in
-        default) echo "${NODE_BIN:-}" ;;
+        distribution) [ -x "${NODE_BIN:-}" ] && echo "$NODE_BIN" ;;
+        default) node_path "$(default_id)" ;;
         distro-[0-9]*|v[0-9]*) [ -x "$NODES/$1/bin/node" ] && echo "$NODES/$1/bin/node" ;;
         *) return 1 ;;
     esac
 }
 
-apps_using() {  # <node binary>: how many apps run with it
-    local f count=0 node
+# The default version: the chosen one while it is installed, else the
+# distribution's (so a removed folder never leaves apps without Node.js).
+default_id() {
+    local id
+    id=$(ini_get "$NODES/default.ini" default)
+    case "$id" in
+        distro-[0-9]*|v[0-9]*) [ -x "$NODES/$id/bin/node" ] && { echo "$id"; return; } ;;
+    esac
+    echo distribution
+}
+
+default_path() { node_path "$(default_id)"; }
+
+apps_using() {  # <node binary>: how many apps run with it (own choice or default)
+    local f count=0 node default
+    default=$(default_path)
     for f in "$ROOT"/*/instance.ini; do
         [ -f "$f" ] || continue
         node=$(ini_get "$f" node)
-        [ "${node:-${NODE_BIN:-}}" = "$1" ] && count=$((count + 1))
+        [ "${node:-$default}" = "$1" ] && count=$((count + 1))
     done
     echo "$count"
 }
@@ -568,16 +591,20 @@ cmd_nodes() {
     local id path version source installed_only=0 name ver major lts
     [ "${1:-}" = --installed ] && installed_only=1
     mkdir -p "$NODES" && distro_links
+    local default
+    default=$(default_id)
     if [ -x "${NODE_BIN:-}" ]; then
-        printf '[default]\nid = default\nversion = %s\nsource = distribution\npath = %s\napps = %s\n\n' \
-            "$(node_version "$NODE_BIN")" "$NODE_BIN" "$(apps_using "$NODE_BIN")"
+        printf '[distribution]\nid = distribution\nversion = %s\nsource = distribution\npath = %s\napps = %s\ndefault = %s\n\n' \
+            "$(node_version "$NODE_BIN")" "$NODE_BIN" "$(apps_using "$NODE_BIN")" \
+            "$([ "$default" = distribution ] && echo yes || echo no)"
     fi
     for path in "$NODES"/*/bin/node; do
         [ -x "$path" ] || continue
         id=$(basename "$(dirname "$(dirname "$path")")")
         case "$id" in distro-*) source=distribution ;; v*) source=nodejs.org ;; *) continue ;; esac
-        printf '[%s]\nid = %s\nversion = %s\nsource = %s\npath = %s\napps = %s\n\n' \
-            "$id" "$id" "$(node_version "$path")" "$source" "$path" "$(apps_using "$path")"
+        printf '[%s]\nid = %s\nversion = %s\nsource = %s\npath = %s\napps = %s\ndefault = %s\n\n' \
+            "$id" "$id" "$(node_version "$path")" "$source" "$path" "$(apps_using "$path")" \
+            "$([ "$default" = "$id" ] && echo yes || echo no)"
     done
     [ $installed_only -eq 1 ] && return 0
 
@@ -664,6 +691,7 @@ cmd_node_remove() {
         *) usage ;;
     esac
     path=$(node_path "$id") || { lp_err "Node.js $id is not installed"; exit 1; }
+    [ "$(default_id)" != "$id" ] || { lp_err "Node.js $id is the default - make another version the default first"; exit 1; }
     used=$(apps_using "$path")
     [ "$used" -eq 0 ] || { lp_err "$used app(s) still use Node.js $id - give them another version first"; exit 1; }
     # program files only, downloaded again in a minute - so really removed
@@ -676,13 +704,27 @@ cmd_use_node() {
     local id=$2 path
     if [ "$id" = default ]; then
         ini_set "$INI" node "" || exit 1
-        echo "$NAME runs with the distribution's Node.js ($(node_version "${NODE_BIN:-/nonexistent}"))"
+        echo "$NAME follows the default Node.js ($(node_version "$(default_path)"), $(default_id))"
         return 0
     fi
     distro_links
     path=$(node_path "$id") || { lp_err "Node.js $id is not installed (see: lamppost app nodes)"; exit 1; }
     ini_set "$INI" node "$path" || exit 1
     echo "$NAME runs with Node.js $(node_version "$path") ($id)$(app_pid >/dev/null && echo " - restart it to switch")"
+}
+
+cmd_default_node() {
+    local id=${1:-} path
+    [ $# -le 1 ] || usage
+    mkdir -p "$NODES" && distro_links
+    if [ -z "$id" ]; then
+        echo "$(default_id) ($(node_version "$(default_path)"))"
+        return 0
+    fi
+    path=$(node_path "$id") || { lp_err "Node.js $id is not installed (see: lamppost app nodes)"; exit 1; }
+    [ "$id" != default ] || usage
+    printf '[node]\ndefault = %s\n' "$id" > "$NODES/default.ini" || exit 1
+    echo "The default Node.js is now $(node_version "$path") ($id). Apps without their own choice use it from their next start."
 }
 
 cmd=${1:-}
@@ -701,6 +743,7 @@ case "$cmd" in
     node-install) cmd_node_install "$@" ;;
     node-remove)  cmd_node_remove "$@" ;;
     use-node)     cmd_use_node "$@" ;;
+    default-node) cmd_default_node "$@" ;;
     install) cmd_install "$@" ;;
     new)     cmd_new "$@" ;;
     *)       usage ;;

@@ -112,6 +112,8 @@ pub fn refresh(apps: &mut Vec<WebApp>) {
 /// "lamppost app node": the Node.js and npm apps run with.
 #[derive(Clone, Default)]
 pub struct NodeInfo {
+    /// the default version's id: distribution, distro-24, v26.10.0
+    pub id: String,
     pub path: String,
     pub version: String,
     pub npm_version: String,
@@ -123,6 +125,7 @@ pub fn parse_node(text: &str) -> NodeInfo {
     let ini = Ini::parse(text);
     let get = |key: &str| ini.get("node", key).unwrap_or("").to_string();
     NodeInfo {
+        id: get("id"),
         path: get("path"),
         version: get("version"),
         npm_version: get("npm_version"),
@@ -145,6 +148,8 @@ pub struct Runtime {
     pub apps: usize,
     /// available from nodejs.org: its long-term-support name, if any
     pub lts: String,
+    /// installed: apps without their own choice use this one
+    pub default: bool,
 }
 
 /// "lamppost app nodes": (installed, available), newest version first.
@@ -171,6 +176,7 @@ pub fn parse_nodes(text: &str) -> (Vec<Runtime>, Vec<Runtime>) {
                 "path" => runtime.path = value,
                 "apps" => runtime.apps = value.parse().unwrap_or(0),
                 "lts" => runtime.lts = value,
+                "default" => runtime.default = value == "yes",
                 _ => {}
             }
         }
@@ -192,13 +198,14 @@ mod tests {
 
     #[test]
     fn nodes_output() {
-        let text = "[default]\nid = default\nversion = 22.23.1\nsource = distribution\npath = /usr/bin/node\napps = 2\n\n\
+        let text = "[distribution]\nid = distribution\nversion = 22.23.1\nsource = distribution\npath = /usr/bin/node\napps = 2\ndefault = yes\n\n\
                     [v26.10.0]\nid = v26.10.0\nversion = 26.10.0\nsource = nodejs.org\npath = /x/bin/node\napps = 0\n\n\
                     [available:distro-24]\nid = distro-24\nversion = 24.18.0\nsource = distribution\n\n\
                     [available:v24.21.0]\nid = v24.21.0\nversion = 24.21.0\nsource = nodejs.org\nlts = Krypton\n";
         let (installed, available) = parse_nodes(text);
-        assert_eq!(installed.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["v26.10.0", "default"]);
+        assert_eq!(installed.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["v26.10.0", "distribution"]);
         assert_eq!(installed[1].apps, 2);
+        assert!(installed[1].default && !installed[0].default);
         assert_eq!(available[0].id, "v24.21.0");
         assert_eq!(available[0].lts, "Krypton");
     }

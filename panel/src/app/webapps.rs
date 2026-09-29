@@ -222,7 +222,7 @@ impl App {
         // (package names like react-router look like app names too)
         let several = matches!(verb, "start" | "stop" | "restart");
         // the Node.js commands name a version (distro-24 looks like an app name)
-        let names_app = !matches!(verb, "nodes" | "node" | "node-install" | "node-remove");
+        let names_app = !matches!(verb, "nodes" | "node" | "node-install" | "node-remove" | "default-node");
         let names: Vec<String> = args
             .iter()
             .skip(2)
@@ -264,6 +264,22 @@ impl App {
                     self.apps.nodes_loading = false;
                 }
                 return;
+            }
+            "default-node" => {
+                self.apps.node_busy = None;
+                if code == 0 {
+                    // apps that follow the default switch now: restart the running ones
+                    let following: Vec<String> =
+                        self.apps.apps.iter().filter(|a| a.node.is_empty() && a.running()).map(|a| a.name.clone()).collect();
+                    if !following.is_empty() {
+                        self.app_run("restart", following, Vec::new());
+                    }
+                    self.app_run("node", Vec::new(), Vec::new());
+                } else {
+                    self.apps.node_error = output.trim().to_string();
+                }
+                self.apps.nodes_loading = true;
+                self.app_run("nodes", Vec::new(), Vec::new());
             }
             "node-install" | "node-remove" => {
                 self.apps.node_busy = None;
@@ -381,7 +397,10 @@ impl App {
         let stopped = self.apps.apps.iter().any(|a| !a.running() && a.busy.is_none());
         let started = self.apps.apps.iter().any(|a| a.running() && a.busy.is_none());
         let about = match &self.apps.node {
-            Some(n) if !n.version.is_empty() => format!("Apps run with {} (Node.js {}, npm {})", n.path, n.version, n.npm_version),
+            Some(n) if !n.version.is_empty() => {
+                let source = if n.id == "distribution" || n.id.is_empty() { "distribution".to_string() } else { n.id.clone() };
+                format!("Default: Node.js {} ({source}), npm {}  ·  {}", n.version, n.npm_version, n.path)
+            }
             _ => "Vite and other npm dev servers, each on its own port on 127.0.0.1".to_string(),
         };
         // buttons first (right to left), the line takes what is left and is
@@ -914,11 +933,17 @@ impl App {
             if app.apps.runtimes.len() > 1 {
                 section(ui, &p, "NODE.JS");
                 ui.add_enabled_ui(!busy, |ui| {
-                    let label = |r: &Runtime| runtime_label(r);
-                    let current = app.apps.runtimes.iter().find(|r| r.id == app.apps.new.node).map(label).unwrap_or_default();
-                    egui::ComboBox::from_id_salt("new-app-node").width(260.0).selected_text(current).show_ui(ui, |ui| {
-                        for runtime in app.apps.runtimes.clone() {
-                            ui.selectable_value(&mut app.apps.new.node, runtime.id.clone(), label(&runtime));
+                    let runtimes = app.apps.runtimes.clone();
+                    let default = follow_default_label(&runtimes);
+                    let current = runtimes
+                        .iter()
+                        .find(|r| r.id == app.apps.new.node)
+                        .map(runtime_label)
+                        .unwrap_or_else(|| default.clone());
+                    egui::ComboBox::from_id_salt("new-app-node").width(300.0).selected_text(current).show_ui(ui, |ui| {
+                        ui.selectable_value(&mut app.apps.new.node, "default".to_string(), default);
+                        for runtime in &runtimes {
+                            ui.selectable_value(&mut app.apps.new.node, runtime.id.clone(), runtime_label(runtime));
                         }
                     });
                 });
@@ -1160,14 +1185,28 @@ impl App {
             for (index, runtime) in app.apps.runtimes.clone().iter().enumerate() {
                 node_row(ui, &p, index, runtime, |ui| {
                     if runtime.source == "nodejs.org" {
-                        let free = runtime.apps == 0 && busy.is_none();
-                        let why = if runtime.apps > 0 { "Used by an app - give it another version first" } else { "" };
+                        let free = runtime.apps == 0 && !runtime.default && busy.is_none();
+                        let why = if runtime.default {
+                            "It is the default - make another version the default first"
+                        } else if runtime.apps > 0 {
+                            "Used by an app - give it another version first"
+                        } else {
+                            ""
+                        };
                         if ui.add_enabled(free, egui::Button::new("Remove").min_size(Vec2::new(80.0, 28.0)))
                             .on_disabled_hover_text(why)
                             .clicked()
                         {
                             action = Some(("node-remove", runtime.id.clone()));
                         }
+                    }
+                    if !runtime.default
+                        && ui
+                            .add_enabled(busy.is_none(), egui::Button::new("Make default").min_size(Vec2::new(110.0, 28.0)))
+                            .on_hover_text("Apps without their own choice use this version from their next start")
+                            .clicked()
+                    {
+                        action = Some(("default-node", runtime.id.clone()));
                     }
                     let used = match runtime.apps {
                         0 => String::new(),
@@ -1234,10 +1273,13 @@ impl App {
             let (p, look) = (app.palette, app.look);
             let name = app.apps.choose.0.clone();
             heading(ui, &p, &format!("Node.js for {name}"));
-            muted(ui, &p, "A running app restarts with the new version.");
+            muted(ui, &p, "A running app restarts with the new version. \"Default\" follows the default when it changes.");
             ui.add_space(8.0);
             crate::widgets::square_ticks(ui);
-            for runtime in app.apps.runtimes.clone() {
+            let runtimes = app.apps.runtimes.clone();
+            ui.radio_value(&mut app.apps.choose.1, "default".to_string(), follow_default_label(&runtimes))
+                .on_hover_text("Changes along when the default changes");
+            for runtime in runtimes {
                 ui.radio_value(&mut app.apps.choose.1, runtime.id.clone(), runtime_label(&runtime));
             }
             ui.add_space(6.0);
@@ -1261,8 +1303,16 @@ impl App {
 
 /// "22.23.1 - distribution, default", "26.10.0 - nodejs.org"
 fn runtime_label(runtime: &Runtime) -> String {
-    let source = if runtime.id == "default" { "distribution, default".to_string() } else { runtime.source.clone() };
-    format!("Node.js {}  ({source})", runtime.version)
+    let default = if runtime.default { ", the default" } else { "" };
+    format!("Node.js {}  ({}{default})", runtime.version, runtime.source)
+}
+
+/// "Default (now Node.js 26.10.0)": following the default, whichever it is
+fn follow_default_label(runtimes: &[Runtime]) -> String {
+    match runtimes.iter().find(|r| r.default) {
+        Some(default) => format!("Default  (now Node.js {})", default.version),
+        None => "Default".to_string(),
+    }
 }
 
 /// One version in the Node.js dialog; `right` adds its buttons on the right.
@@ -1281,7 +1331,7 @@ fn node_row(ui: &mut egui::Ui, p: &crate::theme::Palette, index: usize, runtime:
         ui.label(RichText::new(&runtime.version).font(FontId::new(14.0, theme::semibold())).color(p.text));
     });
     tag(&mut line, &runtime.source, p.muted, p.card_alt);
-    if runtime.id == "default" {
+    if runtime.default {
         tag(&mut line, "default", p.accent, p.accent_soft);
     }
     if runtime.source == "nodejs.org" && runtime.path.is_empty() {

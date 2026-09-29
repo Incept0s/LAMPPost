@@ -283,7 +283,9 @@ the rest of the stack - no terminal needed.
 * Apps run with your **distribution's Node.js** by default, so the panel and a
   terminal start them the same way even if you also use nvm.
 * **Newer Node.js versions**: the **Node.js…** button lists what can be
-  installed and each app picks its version in its menu (**Node.js version…**).
+  installed, and **Make default** there chooses the version apps use unless
+  they pick their own in their menu (**Node.js version…**). Apps that follow
+  the default switch with it; running ones restart.
   From your distribution when it packages several side by side (Fedora: 20,
   22, 24 - installed with one password prompt, updated by `dnf`), or the
   official builds from nodejs.org (the current release and the supported
@@ -292,7 +294,8 @@ the rest of the stack - no terminal needed.
   publishes, which catches broken downloads but relies on nodejs.org itself;
   and they are not updated by your package manager - download the newer one
   in the same dialog. On the command line: `lamppost app nodes`,
-  `app node-install 26`, `app use-node <app> v26.10.0`.
+  `app node-install 26`, `app default-node v26.10.0`, `app use-node <app> v26.10.0`.
+  The default is LAMPPost's own: the system's `node` command stays as it is.
 * Before starting, LAMPPost checks the project's Vite against that Node.js (Vite
   names the versions it needs) and says so clearly if Node.js is too old.
 * Vite's hot reload works directly on the app's port. A proxy through Apache
