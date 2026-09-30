@@ -11,6 +11,8 @@ pub enum Cmd {
     StopAll,
     OpenUrl(String),
     Quit,
+    /// the window started or stopped something: look at the modules now
+    Refresh,
     /// the desktop has no tray (no D-Bus session, no StatusNotifier host)
     Unavailable,
 }

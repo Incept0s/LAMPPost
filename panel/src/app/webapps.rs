@@ -1151,21 +1151,6 @@ fn valid_package(text: &str) -> bool {
         })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::valid_package;
-
-    #[test]
-    fn package_names() {
-        for good in ["react", "react-dom", "@tanstack/react-query", "@vitejs/plugin-react", "react-router@7", "vite@^7.1.0", "@types/node@latest"] {
-            assert!(valid_package(good), "{good}");
-        }
-        for bad in ["@react", "React", "-g", "--save", "../x", "https://x.y/z.tgz", "git+ssh://x", "a;rm", "react@", "@/x"] {
-            assert!(!valid_package(bad), "{bad}");
-        }
-    }
-}
-
 impl App {
     fn open_node_versions(&mut self) {
         self.apps.nodes_loading = true;
@@ -1381,4 +1366,19 @@ fn pick_folder() -> Option<String> {
     let out = output.ok().filter(|o| o.status.success())?;
     let folder = String::from_utf8_lossy(&out.stdout).trim().to_string();
     (!folder.is_empty()).then_some(folder)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::valid_package;
+
+    #[test]
+    fn package_names() {
+        for good in ["react", "react-dom", "@tanstack/react-query", "@vitejs/plugin-react", "react-router@7", "vite@^7.1.0", "@types/node@latest"] {
+            assert!(valid_package(good), "{good}");
+        }
+        for bad in ["@react", "React", "-g", "--save", "../x", "https://x.y/z.tgz", "git+ssh://x", "a;rm", "react@", "@/x"] {
+            assert!(!valid_package(bad), "{bad}");
+        }
+    }
 }

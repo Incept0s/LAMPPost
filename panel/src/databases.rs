@@ -5,6 +5,7 @@
 //! starting, backing up and so on is left to "lamppost db".
 use crate::ini::Ini;
 use crate::modules::{cmdline_contains, read_pid};
+use crate::power;
 use crate::settings::path;
 use std::collections::{HashMap, HashSet};
 use std::os::unix::fs::MetadataExt;
@@ -233,7 +234,8 @@ fn disk_usage(dir: &Path) -> u64 {
 }
 
 /// Measures every instance folder on its own thread: at once, then every
-/// 30 seconds, or right away when poked (after a create or a backup).
+/// 30 seconds (5 minutes on battery), or right away when poked (after a
+/// create or a backup).
 pub fn spawn_sizer(poke: crossbeam_channel::Receiver<()>, report: impl Fn(HashMap<String, u64>) + Send + 'static) {
     std::thread::Builder::new()
         .name("database-sizes".into())
@@ -248,7 +250,7 @@ pub fn spawn_sizer(poke: crossbeam_channel::Receiver<()>, report: impl Fn(HashMa
                     })
                     .unwrap_or_default();
                 report(sizes);
-                match poke.recv_timeout(Duration::from_secs(30)) {
+                match poke.recv_timeout(power::pace(Duration::from_secs(30), Duration::from_secs(300))) {
                     Ok(()) | Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
                     Err(crossbeam_channel::RecvTimeoutError::Disconnected) => return,
                 }
@@ -257,9 +259,9 @@ pub fn spawn_sizer(poke: crossbeam_channel::Receiver<()>, report: impl Fn(HashMa
         .ok();
 }
 
-/// Which container instances run, asked from Podman every 5 seconds (or
-/// right away when poked, after a start or stop) - one "podman ps" for all
-/// of them, and none at all while there is no container instance.
+/// Which container instances run, asked from Podman every 5 seconds (30 on
+/// battery), or right away when poked, after a start or stop - one "podman
+/// ps" for all of them, and none at all while there is no container instance.
 pub fn spawn_container_watch(
     poke: crossbeam_channel::Receiver<()>,
     report: impl Fn(HashSet<String>) + Send + 'static,
@@ -281,7 +283,7 @@ pub fn spawn_container_watch(
                     report(running.clone());
                     last = Some(running);
                 }
-                match poke.recv_timeout(Duration::from_secs(5)) {
+                match poke.recv_timeout(power::pace(Duration::from_secs(5), Duration::from_secs(30))) {
                     Ok(()) | Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
                     Err(crossbeam_channel::RecvTimeoutError::Disconnected) => return,
                 }

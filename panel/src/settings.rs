@@ -112,6 +112,14 @@ impl Settings {
         self.ini.set_bool("Common", "MinimizeToTray", value);
     }
 
+    pub fn power_saving(&self) -> bool {
+        self.ini.get_bool("Common", "SavePowerOnBattery", true)
+    }
+
+    pub fn set_power_saving(&mut self, value: bool) {
+        self.ini.set_bool("Common", "SavePowerOnBattery", value);
+    }
+
     pub fn autostart(&self, key: &str) -> bool {
         self.ini.get_bool("Autostart", key, false)
     }

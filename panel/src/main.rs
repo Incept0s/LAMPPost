@@ -16,10 +16,12 @@ mod databases;
 mod ini;
 mod modules;
 mod packages;
+mod power;
 mod settings;
 mod sysinfo;
 mod theme;
 mod tray;
+mod watch;
 mod widgets;
 
 use app::Msg;
@@ -28,7 +30,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::sync::OnceLock;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 static CTX: OnceLock<egui::Context> = OnceLock::new();
 
@@ -134,6 +136,7 @@ fn tray_mode() -> eframe::Result<()> {
         let cmd = match line {
             "show" => tray::Cmd::Show,
             "quit" => tray::Cmd::Quit,
+            "refresh" => tray::Cmd::Refresh,
             _ => return,
         };
         let _ = socket_tx.send(cmd);
@@ -142,8 +145,15 @@ fn tray_mode() -> eframe::Result<()> {
     let state_tx = tray::spawn(tx);
     let mut modules = modules::all();
     let mut shown: Option<tray::State> = None;
+    let mut power_checked: Option<Instant> = None;
+    // after a click in the menu, keep the usual pace until the module is up
+    let mut fast_until = Instant::now();
 
     loop {
+        if power_checked.is_none_or(|at| at.elapsed() >= power::CHECK_EVERY) {
+            power::set_saving(settings::Settings::load().power_saving() && power::on_battery());
+            power_checked = Some(Instant::now());
+        }
         for module in &mut modules {
             module.refresh();
         }
@@ -160,7 +170,16 @@ fn tray_mode() -> eframe::Result<()> {
         }
 
         // wait for the next command, but look at the modules again regularly
-        match rx.recv_timeout(Duration::from_millis(1500)) {
+        let wait = if Instant::now() < fast_until {
+            Duration::from_millis(1500)
+        } else {
+            power::pace(Duration::from_millis(1500), Duration::from_secs(10))
+        };
+        let cmd = rx.recv_timeout(wait);
+        if cmd.is_ok() {
+            fast_until = Instant::now() + Duration::from_secs(15);
+        }
+        match cmd {
             Ok(tray::Cmd::Show) => {
                 if !tell("window", "show") {
                     start_window();
@@ -194,6 +213,7 @@ fn tray_mode() -> eframe::Result<()> {
                 tell("window", "quit");
                 return Ok(());
             }
+            Ok(tray::Cmd::Refresh) => {}
             // no tray on this desktop: end this process only, the window stays
             Ok(tray::Cmd::Unavailable) => return Ok(()),
             Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
@@ -287,6 +307,11 @@ pub fn ensure_tray() {
     if !is_running("tray") {
         start_tray();
     }
+}
+
+/// Used by the window after a start or stop: the tray menu shows it at once.
+pub fn refresh_tray() {
+    tell("tray", "refresh");
 }
 
 /// Used by the window's Quit button: the tray goes too.

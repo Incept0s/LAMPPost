@@ -7,7 +7,7 @@ use crate::settings::path;
 /// The addon API this panel understands
 pub const API: &str = "1";
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub enum Addon {
     Missing,
     Ready,

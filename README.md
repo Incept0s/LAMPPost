@@ -426,6 +426,11 @@ can run at a time. Both can stay installed.
   (Wayland does not let a window hide itself), and `lamppost-control --tray`
   keeps LAMPPost in the top bar using about 9 MB, with no graphics stack at
   all. Opening the window from the tray starts it again; **Quit** ends both.
+* **Idle means idle.** A background thread looks at PID files and `/proc`,
+  and the window redraws only when something changed. On a laptop running
+  on battery, everything looks less often (the window every 5 s instead of
+  1.5 s, the tray every 10 s, containers every 30 s, database sizes every
+  5 minutes); **Config › Save power on battery** turns that off.
 
 ## Project status
 

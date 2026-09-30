@@ -99,6 +99,12 @@ impl DbState {
         }
     }
 
+    /// Both background threads look again now (after a long battery wait).
+    pub fn poke_threads(&self) {
+        self.poke_sizer();
+        self.poke_watcher();
+    }
+
     fn poke_sizer(&self) {
         if let Some(sizer) = &self.sizer {
             let _ = sizer.send(());

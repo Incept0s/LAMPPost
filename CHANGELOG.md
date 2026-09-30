@@ -54,8 +54,18 @@ behaves exactly as 1.0.
 * Logs of database instances and apps move to `<log>.1` at start once they
   pass 5 MB.
 * The title bar also counts running databases and apps.
+* **Saves power on battery**: while a laptop runs unplugged, the control
+  panel checks the status every 5 s instead of 1.5 s, the tray icon every
+  10 s, running containers every 30 s and database sizes every 5 minutes.
+  Starting and stopping stay as quick as before. "Save power on battery" in
+  Config turns it off.
 
 ### Changed
+* An idle control panel window no longer redraws itself every 1.5 s: a
+  background thread watches the modules, databases and apps and wakes the
+  window only when something changed (in a test, CPU time of an idle window
+  fell from 3.7 s to 0.01 s per 30 s). The tray icon updates right away
+  when the window starts or stops a module.
 * **Updating needs no uninstall**: installing the 2.0 package over 1.0 (or any
   later update) brings the program files in `/opt/lamppost` up to date by
   itself - no setup, no password; configuration, websites and databases are

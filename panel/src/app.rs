@@ -9,7 +9,7 @@ use crate::widgets::{
     card, caption, cell, chip, dot, filled_button, heading, logo, muted, plain_button, section, segmented,
     setting_row, square_ticks, tag,
 };
-use crate::{cli, packages, sysinfo};
+use crate::{cli, packages, power, sysinfo};
 use crossbeam_channel::{Receiver, Sender};
 use eframe::egui::{self, Align, FontId, Layout, RichText, Vec2};
 use std::time::{Duration, Instant};
@@ -34,6 +34,8 @@ pub enum Msg {
     DbContainers(std::collections::HashSet<String>),
     /// a "lamppost app ..." run finished: its arguments, exit code, output
     Apps { args: Vec<String>, code: i32, output: String },
+    /// the watcher thread saw a module, instance or app change
+    StateChanged,
 }
 
 struct LogLine {
@@ -141,6 +143,11 @@ impl App {
         theme::watch_system_scheme(move || {
             let _ = notify.send(Msg::SchemeChanged);
             repaint.request_repaint();
+        });
+        let notify = tx.clone();
+        crate::watch::spawn(move || {
+            let _ = notify.send(Msg::StateChanged);
+            crate::wake_ui();
         });
 
         let mut app = App {
@@ -273,7 +280,9 @@ impl App {
             self.log("main", format!("Autostart: {}", autostart.join(", ")));
             self.start_modules("start", autostart);
         }
-        self.log("main", format!("Monitoring {} modules (poll interval 1.5 s)", self.modules.len()));
+        self.check_power(false);
+        let pace = if power::saving() { "5 s, on battery" } else { "1.5 s" };
+        self.log("main", format!("Monitoring {} modules (poll interval {pace})", self.modules.len()));
         if self.settings.check_updates() {
             self.check_updates(false);
         }
@@ -336,6 +345,21 @@ impl App {
             for (name, port, owner) in blocked {
                 self.port_problem(&name, port, &owner);
             }
+        }
+    }
+
+    /// Battery or charger (as the watcher thread last saw it) and the setting:
+    /// on battery everything is looked at less often.
+    fn check_power(&mut self, report: bool) {
+        let saving = self.settings.power_saving() && power::battery();
+        if !power::set_saving(saving) || !report {
+            return;
+        }
+        if saving {
+            self.log("main", "On battery: saving power, status checks every 5 s instead of 1.5 s");
+        } else {
+            self.log("main", "Status checks every 1.5 s again");
+            self.db.poke_threads();
         }
     }
 
@@ -415,6 +439,7 @@ impl App {
                 Msg::DbSizes(sizes) => self.db_sizes(sizes),
                 Msg::DbContainers(running) => self.db_containers(running),
                 Msg::Apps { args, code, output } => self.apps_finished(args, code, output),
+                Msg::StateChanged => self.next_refresh = Instant::now(),
             }
         }
     }
@@ -454,6 +479,7 @@ impl App {
             }
         }
         self.poll_faster();
+        crate::refresh_tray();
         // exit code 3: a module is not installed - offer to install it
         if done.action == "start" && done.code == 3 {
             let keys: Vec<String> = done
@@ -761,15 +787,20 @@ impl eframe::App for App {
                 self.updated = true;
                 self.log("main", "LAMPPost was updated - restart the control panel to use the new version");
             }
-            let interval = if Instant::now() < self.fast_until { 300 } else { 1500 };
-            self.next_refresh = Instant::now() + Duration::from_millis(interval);
+            self.check_power(true);
+            // the watcher thread wakes the window when something changes; on
+            // its own it only comes back for times like "backup 5 min ago",
+            // or quickly while a start or stop is under way
+            let interval =
+                if Instant::now() < self.fast_until { Duration::from_millis(300) } else { Duration::from_secs(60) };
+            self.next_refresh = Instant::now() + interval;
         }
 
         self.frame_and_window(ui);
         self.dialogs(&ctx);
 
-        // background work (start/stop, updates, theme) wakes the window itself,
-        // so idle it only needs to come back for the next status poll
+        // background work (start/stop, updates, theme, the watcher) wakes the
+        // window itself, so idle it only needs to come back for the next refresh
         ctx.request_repaint_after(self.next_refresh.saturating_duration_since(Instant::now()));
     }
 }
@@ -1482,6 +1513,15 @@ impl App {
                 if let Some(e) = failed {
                     app.error("main", format!("Autostart: {e}"));
                 }
+                let mut saving = app.settings.power_saving();
+                setting_row(ui, &p, 4, "Save power on battery", "Checks the status every 5 s instead of 1.5 s while unplugged", |ui| {
+                    square_ticks(ui);
+                    if ui.checkbox(&mut saving, "").changed() {
+                        app.settings.set_power_saving(saving);
+                        app.settings.save();
+                        app.check_power(true);
+                    }
+                });
             });
 
             ui.add_space(14.0);
