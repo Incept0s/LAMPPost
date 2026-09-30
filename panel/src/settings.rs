@@ -177,8 +177,20 @@ pub fn own_program() -> PathBuf {
     std::env::var_os("APPIMAGE")
         .map(PathBuf::from)
         .filter(|p| p.is_file())
-        .or_else(|| std::env::current_exe().ok())
+        // after an update the kernel reports the old file as "... (deleted)";
+        // the program to start is the new one at the same path
+        .or_else(|| {
+            let exe = std::env::current_exe().ok()?;
+            let text = exe.to_string_lossy();
+            Some(PathBuf::from(text.strip_suffix(" (deleted)").unwrap_or(&text).to_string()))
+        })
         .unwrap_or_else(|| path("lamppost-control"))
+}
+
+/// An update replaced the running program's file (it keeps running from the
+/// old one until it is restarted).
+pub fn program_replaced() -> bool {
+    std::fs::read_link("/proc/self/exe").is_ok_and(|exe| exe.to_string_lossy().ends_with(" (deleted)"))
 }
 
 pub fn which(program: &str) -> Option<PathBuf> {

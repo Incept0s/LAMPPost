@@ -10,6 +10,12 @@
 # Asks for your password once (system setup). After that, starting and
 # stopping LAMPPost never needs a password: every module runs as your user.
 #
+# Updating (for example from 1.0 to 2.0): the RPM and DEB packages do this by
+# themselves; from the source tree run it again, or with --update:
+#   --update      only the program files in /opt/lamppost (command line tool,
+#                 control panel, servers, dashboard, addons): no password, and
+#                 running modules keep running
+#
 # Optional addons from this source tree:
 #   --with-db     lamppost-db: more database instances (PostgreSQL, SQLite,
 #                 MariaDB, and MySQL/MongoDB in Podman) and the Databases tab
@@ -122,6 +128,7 @@ fi
 [ "$(id -u)" -ne 0 ] || die "run install.sh as your normal user, not as root"
 FORCE_CONFIG=0
 SKIP_PACKAGES=0
+UPDATE=0
 WITH_ADDONS=()
 for arg in "$@"; do
     case "$arg" in
@@ -130,7 +137,9 @@ for arg in "$@"; do
         --skip-packages) SKIP_PACKAGES=1 ;;
         --with-db)       WITH_ADDONS+=(db) ;;
         --with-node)     WITH_ADDONS+=(node) ;;
-        *) die "unknown option: $arg (use --force-config, --skip-packages, --with-db, --with-node)" ;;
+        # an update of an existing installation: see the top of this file
+        --update)        UPDATE=1; SKIP_PACKAGES=1 ;;
+        *) die "unknown option: $arg (use --force-config, --skip-packages, --update, --with-db, --with-node)" ;;
     esac
 done
 for addon in "${WITH_ADDONS[@]}"; do
@@ -140,7 +149,10 @@ done
 ME=$(id -un)
 TZ_NAME=$(timedatectl show -p Timezone --value 2>/dev/null || echo UTC)
 
-if [ -x "$PREFIX/lamppost" ] && "$PREFIX/lamppost" status 2>/dev/null | grep -q running; then
+if [ "$UPDATE" -eq 1 ]; then
+    [ -x "$PREFIX/lamppost" ] || die "there is no LAMPPost installation in $PREFIX to update - run the setup instead"
+    [ -O "$PREFIX" ] || die "$PREFIX belongs to another user - run the update as that user"
+elif [ -x "$PREFIX/lamppost" ] && "$PREFIX/lamppost" status 2>/dev/null | grep -q running; then
     die "LAMPPost modules are running - stop them first:  $PREFIX/lamppost stop"
 fi
 
@@ -166,8 +178,18 @@ if [ "$SKIP_PACKAGES" -eq 0 ]; then
     . "$SRC/src/distro.sh"
 fi
 
-say "System setup (ports, group, phpMyAdmin hook) - password required"
-pkexec "$SRC/install.sh" --root-part "$ME"
+# an update keeps the system setup of the first installation
+if [ "$UPDATE" -eq 0 ]; then
+    say "System setup (ports, group, phpMyAdmin hook) - password required"
+    pkexec "$SRC/install.sh" --root-part "$ME"
+fi
+
+# Program files are replaced by writing a copy and renaming it over the old
+# one: a program that is running (the open control panel, a script a module
+# was started with) keeps its old file and uses the new one from its next start.
+put() {  # <source> <destination> <mode>
+    cp "$1" "$2.new" && chmod "$3" "$2.new" && mv -f "$2.new" "$2"
+}
 
 # Folders of the old LIXAMPP layout ("FileZilla"/"Mercury" were names of
 # programs LAMPPost does not ship; the database is MariaDB, not MySQL).
@@ -311,7 +333,7 @@ if [ -z "$PANEL_BIN" ] && command -v cargo >/dev/null 2>&1; then
     fi
 fi
 if [ -n "$PANEL_BIN" ]; then
-    install -m 755 "$PANEL_BIN" "$PREFIX/lamppost-control"
+    put "$PANEL_BIN" "$PREFIX/lamppost-control" 755
 else
     say "Note: no control panel binary and no Rust toolchain to build one."
     say "      Everything works from the terminal ($PREFIX/lamppost start|stop|status)."
@@ -319,11 +341,11 @@ else
 fi
 # leftovers of the old Python control panel
 rm -rf "$PREFIX/panel" "$PREFIX/fonts"
-install -m 755 "$SRC/src/lamppost" "$PREFIX/lamppost"
-install -m 644 "$SRC/src/distro.sh" "$PREFIX/distro.sh"
-install -m 644 "$SRC/src/addon-lib.sh" "$PREFIX/addon-lib.sh"
-install -m 755 "$SRC/src/lamppost-ftpd" "$PREFIX/ftp/lamppost-ftpd"
-install -m 755 "$SRC/src/mail-catcher" "$PREFIX/mail/mail-catcher"
+put "$SRC/src/lamppost" "$PREFIX/lamppost" 755
+put "$SRC/src/distro.sh" "$PREFIX/distro.sh" 644
+put "$SRC/src/addon-lib.sh" "$PREFIX/addon-lib.sh" 644
+put "$SRC/src/lamppost-ftpd" "$PREFIX/ftp/lamppost-ftpd" 755
+put "$SRC/src/mail-catcher" "$PREFIX/mail/mail-catcher" 755
 sed "s|@PREFIX@|$PREFIX|g" "$SRC/src/mailtodisk" > "$PREFIX/mailtodisk/mailtodisk"
 chmod 755 "$PREFIX/mailtodisk/mailtodisk"
 install -m 644 "$SRC/assets/lamppost.svg" "$PREFIX/icons/lamppost.svg"
@@ -350,7 +372,9 @@ for addon in db node; do
     if [ -d "$packaged" ] && { [ "$SRC/addons/$addon" = "$packaged" ] || [ ! -e "$target" ]; }; then
         [ -L "$target" ] || { rm -rf "$target"; ln -s "$packaged" "$target"; }
         say "Addon lamppost-$addon: from its package"
-    elif [[ " ${WITH_ADDONS[*]} " == *" $addon "* ]]; then
+    elif [[ " ${WITH_ADDONS[*]} " == *" $addon "* ]] ||
+         { [ -d "$target" ] && [ ! -L "$target" ] && [ -d "$SRC/addons/$addon" ]; }; then
+        # asked for, or installed from a source tree before: (re)install it
         if [ -L "$target" ]; then
             say "Addon lamppost-$addon comes from its package - the package's version stays"
         else
@@ -385,6 +409,10 @@ fi
 update-desktop-database -q ~/.local/share/applications 2>/dev/null || true
 gtk-update-icon-cache -q -f -t ~/.local/share/icons/hicolor 2>/dev/null || true
 
+if [ "$UPDATE" -eq 1 ]; then
+    say "LAMPPost in $PREFIX is up to date. Running modules keep running; an open control panel offers to restart."
+    exit 0
+fi
 if [ -n "$WEB_GROUP" ] && ! id -nG | tr ' ' '\n' | grep -qx "$WEB_GROUP"; then
     say "Log out and back in once, so phpMyAdmin can read its configuration (new group '$WEB_GROUP')"
 fi

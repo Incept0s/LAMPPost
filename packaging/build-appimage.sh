@@ -62,6 +62,10 @@ case "${1:-}" in
         shift
         exec "$HERE/usr/share/lamppost/install.sh" "$@"
         ;;
+    --update)
+        # a newer AppImage: bring /opt/lamppost's program files up to date
+        exec "$HERE/usr/share/lamppost/install.sh" --update
+        ;;
     --uninstall)
         shift
         exec "$HERE/usr/share/lamppost/uninstall.sh" "$@"

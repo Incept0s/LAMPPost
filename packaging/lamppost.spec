@@ -120,7 +120,21 @@ cp -a addons/db addons/node %{buildroot}%{_datadir}/%{appname}/addons/
 %post
 # ports from 21 upwards for normal programs (see the file for details)
 /usr/lib/systemd/systemd-sysctl %{_sysconfdir}/sysctl.d/50-lamppost.conf >/dev/null 2>&1 || :
-cat <<'EOM'
+
+# After the whole transaction (so addons installed with it are there too):
+# a first installation still needs lamppost-setup; an update brings the
+# program files in the user's /opt/lamppost up to date by itself - as that
+# user, without a password, keeping configuration and data.
+%posttrans
+if [ -x /opt/lamppost/lamppost ]; then
+    owner=$(stat -c %%U /opt/lamppost)
+    if [ "$owner" != root ] && id "$owner" >/dev/null 2>&1; then
+        echo "Updating LAMPPost in /opt/lamppost (for $owner)..."
+        runuser -l "$owner" -c '/usr/share/lamppost/install.sh --update' >/dev/null 2>&1 ||
+            echo "Could not update /opt/lamppost - run lamppost-setup as $owner."
+    fi
+else
+    cat <<'EOM'
 
 LAMPPost is installed. Run this once as your normal user (not with sudo):
 
@@ -129,6 +143,7 @@ LAMPPost is installed. Run this once as your normal user (not with sudo):
 It creates your instance in /opt/lamppost and adds LAMPPost to the app grid.
 
 EOM
+fi
 
 %postun
 if [ $1 -eq 0 ]; then

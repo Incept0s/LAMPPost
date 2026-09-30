@@ -122,6 +122,8 @@ pub struct App {
     tab: Tab,
     db: db::DbState,
     apps: webapps::AppsState,
+    /// an update replaced this program: offer a restart
+    updated: bool,
 }
 
 const SIDEBAR: f32 = 132.0;
@@ -176,6 +178,7 @@ impl App {
             tab: Tab::Modules,
             db: db::DbState::new(),
             apps: webapps::AppsState::new(),
+            updated: false,
         };
         app.startup_log();
         app
@@ -754,6 +757,10 @@ impl eframe::App for App {
             self.refresh_modules();
             self.refresh_databases();
             self.refresh_apps();
+            if !self.updated && settings::program_replaced() {
+                self.updated = true;
+                self.log("main", "LAMPPost was updated - restart the control panel to use the new version");
+            }
             let interval = if Instant::now() < self.fast_until { 300 } else { 1500 };
             self.next_refresh = Instant::now() + Duration::from_millis(interval);
         }
@@ -995,6 +1002,9 @@ impl App {
         let look = self.look;
         ui.spacing_mut().item_spacing = Vec2::new(10.0, 10.0);
 
+        if self.updated {
+            self.update_bar(ui);
+        }
         self.addon_bar(ui);
         if self.tab == Tab::Databases {
             self.databases_tab(ui);
@@ -1254,6 +1264,38 @@ impl App {
 
 /// A row of the Help dialog's tables: name, what it is, ports.
 type HelpRow = (&'static str, &'static str, &'static str);
+
+impl App {
+    /// "LAMPPost was updated" with a restart button, above everything else.
+    fn update_bar(&mut self, ui: &mut egui::Ui) {
+        let (p, look) = (self.palette, self.look);
+        let mut restart = false;
+        egui::Frame::new()
+            .fill(p.accent_soft)
+            .corner_radius(egui::CornerRadius::same(if look == Look::Classic { 3 } else { 12 }))
+            .inner_margin(egui::Margin::symmetric(14, 8))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("LAMPPost was updated. Restart the control panel to use the new version.")
+                            .color(p.text),
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        restart = crate::widgets::filled_button(ui, &p, look, "Restart", p.accent_btn, 90.0)
+                            .on_hover_text("Running modules, databases and apps keep running")
+                            .clicked();
+                    });
+                });
+            });
+        if restart {
+            // the new window starts once this one (and the tray) have gone
+            let program = settings::own_program().display().to_string();
+            cli::detached("sh", &["-c", "sleep 1; exec \"$0\"", &program]);
+            let _ = self.tx.send(Msg::Quit);
+        }
+    }
+}
 
 /// Maximised or fullscreen: the window touches the screen edges.
 fn edge_to_edge(ctx: &egui::Context) -> bool {

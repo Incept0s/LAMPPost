@@ -80,6 +80,18 @@ cat > "$STAGE/DEBIAN/postinst" <<'EOF'
 set -e
 # ports from 21 upwards for normal programs (see the file for details)
 [ -x /sbin/sysctl ] || [ -x /usr/sbin/sysctl ] && sysctl -q -p /etc/sysctl.d/50-lamppost.conf 2>/dev/null || true
+# a first installation still needs lamppost-setup; an update brings the
+# program files in the user's /opt/lamppost up to date by itself - as that
+# user, without a password, keeping configuration and data
+if [ "$1" = configure ] && [ -x /opt/lamppost/lamppost ]; then
+    owner=$(stat -c %U /opt/lamppost)
+    if [ "$owner" != root ] && id "$owner" >/dev/null 2>&1; then
+        echo "Updating LAMPPost in /opt/lamppost (for $owner)..."
+        runuser -l "$owner" -c '/usr/share/lamppost/install.sh --update' >/dev/null 2>&1 ||
+            echo "Could not update /opt/lamppost - run lamppost-setup as $owner."
+    fi
+    exit 0
+fi
 cat <<'EOM'
 
 LAMPPost is installed. Run this once as your normal user (not with sudo):
