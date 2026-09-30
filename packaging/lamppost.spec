@@ -39,6 +39,8 @@ Requires:       tomcat-webapps
 Requires:       tomcat-admin-webapps
 # the setup script
 Requires:       polkit
+# runuser: an update brings the user's /opt/lamppost up to date as that user
+Requires(posttrans): util-linux
 Requires:       iproute
 Requires:       openssl
 Requires:       bash
