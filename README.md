@@ -67,6 +67,15 @@ program; pick whichever fits your system.
 | **DEB** | Debian 13+, Ubuntu 24.04+ | `sudo apt install ./lamppost_*.deb` then `lamppost-setup` |
 | **AppImage** | anything else | `chmod +x LAMPPost-*.AppImage` then `./LAMPPost-*.AppImage --setup` |
 
+**Updating**, for example from 1.0 to 2.0, needs no uninstall and no setup:
+install the new package over the old one (`sudo dnf install ./lamppost-2.0-*.rpm`
+or `sudo apt install ./lamppost_2.0_*.deb`, or simply your system update when
+the packages come from a repository). The package brings the program files in
+`/opt/lamppost` up to date by itself; your configuration, websites and
+databases stay as they are, and running modules keep running. An open control
+panel then offers **Restart**. With the AppImage, run the new one once with
+`--update`.
+
 The addons are separate packages next to the main one: `lamppost-db` and
 `lamppost-node` (`sudo dnf install ./lamppost-db-*.rpm`, or `sudo apt install
 ./lamppost-db_*.deb`). Your package manager brings what they need. The
@@ -95,7 +104,8 @@ if your distribution's Rust is older than 1.88). Without it everything still
 works from the terminal; only the window is missing.
 
 Running `./install.sh` again is safe: it updates the program files and keeps
-your configuration, databases and everything in `htdocs`. Add `--force-config`
+your configuration, databases and everything in `htdocs`. To update after a
+`git pull` without a password and while modules run, use `./install.sh --update`. Add `--force-config`
 to regenerate the configuration files (the old ones are kept as `*.bak`).
 
 `./install.sh --with-db` and `./install.sh --with-node` install the addons

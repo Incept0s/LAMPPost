@@ -56,6 +56,11 @@ behaves exactly as 1.0.
 * The title bar also counts running databases and apps.
 
 ### Changed
+* **Updating needs no uninstall**: installing the 2.0 package over 1.0 (or any
+  later update) brings the program files in `/opt/lamppost` up to date by
+  itself - no setup, no password; configuration, websites and databases are
+  kept and running modules keep running. An open control panel offers to
+  restart. `./install.sh --update` and `--update` of the AppImage do the same.
 * `lamppost db ...` and `lamppost app ...` hand over to the addons, and say
   which package to install when an addon is missing (exit code 3).
 * phpMyAdmin's `config.inc.php` loads the MariaDB instances' server entries;
@@ -64,6 +69,9 @@ behaves exactly as 1.0.
   "shellcheck not installed".
 
 ### Fixed
+* Updating the 1.0 package left the old command line tool and control panel
+  in `/opt/lamppost` until `lamppost-setup` was run again.
+* After an update the tray icon could not open the window any more.
 * `uninstall.sh` also stops the addons' database instances (and their
   containers) and apps, instead of leaving them running.
 * On a desktop without a tray (no StatusNotifier host, for example GNOME

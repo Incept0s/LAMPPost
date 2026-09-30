@@ -42,4 +42,6 @@ An **Apps** tab and `lamppost app`:
 | DEB (Debian 13+, Ubuntu 24.04+) | `sudo apt install ./lamppost_2.0_*.deb ./lamppost-db_2.0_all.deb ./lamppost-node_2.0_all.deb` then `lamppost-setup` |
 | AppImage | as before; it does not include the addons yet |
 
-The addons are optional: install only the ones you want. Updating from 1.0 keeps your configuration, databases and htdocs.
+The addons are optional: install only the ones you want.
+
+**Updating from 1.0:** no uninstall, no setup - install the 2.0 package over 1.0. It updates the program files in `/opt/lamppost` by itself and keeps your configuration, websites and databases; running modules keep running, and an open control panel offers to restart. AppImage users run the new AppImage once with `--update`.
