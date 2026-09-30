@@ -409,7 +409,25 @@ fi
 update-desktop-database -q ~/.local/share/applications 2>/dev/null || true
 gtk-update-icon-cache -q -f -t ~/.local/share/icons/hicolor 2>/dev/null || true
 
+# A tray icon that still runs the replaced program (for example 1.0's, which
+# cannot open the new window any more) is restarted on the new one, with the
+# environment it had (display, D-Bus) - that works from a package update too.
+# An open window is left alone: it offers to restart itself.
+restart_old_tray() {
+    local pid env=()
+    for pid in $(pgrep -u "$(id -u)" -x lamppost-contro); do
+        [ "$(readlink "/proc/$pid/exe")" = "$PREFIX/lamppost-control (deleted)" ] || continue
+        tr '\0' ' ' < "/proc/$pid/cmdline" | grep -q -- '--tray' || continue
+        mapfile -d '' env < "/proc/$pid/environ" || continue
+        kill -TERM "$pid" 2>/dev/null || continue
+        for _ in $(seq 1 25); do [ -d "/proc/$pid" ] || break; sleep 0.2; done
+        env -i "${env[@]}" setsid "$PREFIX/lamppost-control" --tray </dev/null >/dev/null 2>&1 &
+        say "Restarted the tray icon on the new version"
+    done
+}
+
 if [ "$UPDATE" -eq 1 ]; then
+    restart_old_tray
     say "LAMPPost in $PREFIX is up to date. Running modules keep running; an open control panel offers to restart."
     exit 0
 fi

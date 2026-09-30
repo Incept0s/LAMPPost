@@ -71,7 +71,8 @@ behaves exactly as 1.0.
 ### Fixed
 * Updating the 1.0 package left the old command line tool and control panel
   in `/opt/lamppost` until `lamppost-setup` was run again.
-* After an update the tray icon could not open the window any more.
+* After an update the tray icon could not open the window any more; an
+  update now also restarts a running tray icon on the new version.
 * `uninstall.sh` also stops the addons' database instances (and their
   containers) and apps, instead of leaving them running.
 * On a desktop without a tray (no StatusNotifier host, for example GNOME
