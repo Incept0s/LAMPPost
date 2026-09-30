@@ -32,7 +32,7 @@ An **Apps** tab and `lamppost app`:
 * The web dashboard and the Help dialog list the addons' databases and apps.
 * The control panel no longer closes itself on desktops without a tray icon area (for example GNOME without the AppIndicator extension).
 * The title bar also counts running databases and apps; narrow windows no longer overlap.
-* Lighter when idle: the window redraws only when something changed, and on a laptop running on battery LAMPPost checks less often (Config › Save power on battery).
+* Lighter when idle: the window redraws only when something changed, and on a laptop running on battery LAMPPost checks less often (Config › Power: On battery, Always or Never).
 * `uninstall.sh` also stops the addons' servers.
 
 ## Install

@@ -57,8 +57,8 @@ behaves exactly as 1.0.
 * **Saves power on battery**: while a laptop runs unplugged, the control
   panel checks the status every 5 s instead of 1.5 s, the tray icon every
   10 s, running containers every 30 s and database sizes every 5 minutes.
-  Starting and stopping stay as quick as before. "Save power on battery" in
-  Config turns it off.
+  Starting and stopping stay as quick as before. Config › Power › Save power:
+  On battery (default), Always or Never.
 
 ### Changed
 * An idle control panel window no longer redraws itself every 1.5 s: a

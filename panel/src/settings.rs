@@ -27,6 +27,24 @@ pub enum Scheme {
     Dark,
 }
 
+/// When LAMPPost looks at the status less often (see power.rs).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PowerSaving {
+    OnBattery,
+    Always,
+    Never,
+}
+
+impl PowerSaving {
+    pub fn applies(self, on_battery: bool) -> bool {
+        match self {
+            PowerSaving::OnBattery => on_battery,
+            PowerSaving::Always => true,
+            PowerSaving::Never => false,
+        }
+    }
+}
+
 pub struct Settings {
     ini: Ini,
     file: PathBuf,
@@ -112,12 +130,20 @@ impl Settings {
         self.ini.set_bool("Common", "MinimizeToTray", value);
     }
 
-    pub fn power_saving(&self) -> bool {
-        self.ini.get_bool("Common", "SavePowerOnBattery", true)
+    pub fn power_saving(&self) -> PowerSaving {
+        match self.ini.get("Common", "SavePower") {
+            Some("always") => PowerSaving::Always,
+            Some("never") => PowerSaving::Never,
+            _ => PowerSaving::OnBattery,
+        }
     }
 
-    pub fn set_power_saving(&mut self, value: bool) {
-        self.ini.set_bool("Common", "SavePowerOnBattery", value);
+    pub fn set_power_saving(&mut self, mode: PowerSaving) {
+        self.ini.set("Common", "SavePower", match mode {
+            PowerSaving::OnBattery => "battery",
+            PowerSaving::Always => "always",
+            PowerSaving::Never => "never",
+        });
     }
 
     pub fn autostart(&self, key: &str) -> bool {

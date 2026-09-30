@@ -3,7 +3,7 @@ mod db;
 mod webapps;
 
 use crate::modules::{self, Admin, Module};
-use crate::settings::{self, Look, Scheme, Settings};
+use crate::settings::{self, Look, PowerSaving, Scheme, Settings};
 use crate::theme::{self, Palette};
 use crate::widgets::{
     card, caption, cell, chip, dot, filled_button, heading, logo, muted, plain_button, section, segmented,
@@ -281,7 +281,11 @@ impl App {
             self.start_modules("start", autostart);
         }
         self.check_power(false);
-        let pace = if power::saving() { "5 s, on battery" } else { "1.5 s" };
+        let pace = match (power::saving(), power::battery()) {
+            (false, _) => "1.5 s",
+            (true, true) => "5 s, on battery",
+            (true, false) => "5 s, saving power",
+        };
         self.log("main", format!("Monitoring {} modules (poll interval {pace})", self.modules.len()));
         if self.settings.check_updates() {
             self.check_updates(false);
@@ -349,14 +353,16 @@ impl App {
     }
 
     /// Battery or charger (as the watcher thread last saw it) and the setting:
-    /// on battery everything is looked at less often.
+    /// while saving power everything is looked at less often.
     fn check_power(&mut self, report: bool) {
-        let saving = self.settings.power_saving() && power::battery();
+        let mode = self.settings.power_saving();
+        let saving = mode.applies(power::battery());
         if !power::set_saving(saving) || !report {
             return;
         }
         if saving {
-            self.log("main", "On battery: saving power, status checks every 5 s instead of 1.5 s");
+            let why = if mode == PowerSaving::Always { "Saving power" } else { "On battery: saving power" };
+            self.log("main", format!("{why}, status checks every 5 s instead of 1.5 s"));
         } else {
             self.log("main", "Status checks every 1.5 s again");
             self.db.poke_threads();
@@ -1513,15 +1519,35 @@ impl App {
                 if let Some(e) = failed {
                     app.error("main", format!("Autostart: {e}"));
                 }
+
+                section(ui, &p, "POWER");
                 let mut saving = app.settings.power_saving();
-                setting_row(ui, &p, 4, "Save power on battery", "Checks the status every 5 s instead of 1.5 s while unplugged", |ui| {
-                    square_ticks(ui);
-                    if ui.checkbox(&mut saving, "").changed() {
-                        app.settings.set_power_saving(saving);
-                        app.settings.save();
-                        app.check_power(true);
-                    }
-                });
+                setting_row(
+                    ui,
+                    &p,
+                    0,
+                    "Save power",
+                    "Checks the status every 5 s instead of 1.5 s",
+                    |ui| {
+                        segmented(
+                            ui,
+                            &p,
+                            &mut saving,
+                            &[
+                                (PowerSaving::OnBattery, "On battery"),
+                                (PowerSaving::Always, "Always"),
+                                (PowerSaving::Never, "Never"),
+                            ],
+                            true,
+                        );
+                    },
+                );
+                if saving != app.settings.power_saving() {
+                    app.settings.set_power_saving(saving);
+                    app.settings.save();
+                    app.check_power(true);
+                    crate::refresh_tray();
+                }
             });
 
             ui.add_space(14.0);

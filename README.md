@@ -430,7 +430,8 @@ can run at a time. Both can stay installed.
   and the window redraws only when something changed. On a laptop running
   on battery, everything looks less often (the window every 5 s instead of
   1.5 s, the tray every 10 s, containers every 30 s, database sizes every
-  5 minutes); **Config › Save power on battery** turns that off.
+  5 minutes). **Config › Power › Save power** chooses *On battery* (the
+  default), *Always* or *Never*.
 
 ## Project status
 

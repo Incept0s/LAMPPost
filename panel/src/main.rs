@@ -151,7 +151,7 @@ fn tray_mode() -> eframe::Result<()> {
 
     loop {
         if power_checked.is_none_or(|at| at.elapsed() >= power::CHECK_EVERY) {
-            power::set_saving(settings::Settings::load().power_saving() && power::on_battery());
+            power::set_saving(settings::Settings::load().power_saving().applies(power::on_battery()));
             power_checked = Some(Instant::now());
         }
         for module in &mut modules {
@@ -213,7 +213,8 @@ fn tray_mode() -> eframe::Result<()> {
                 tell("window", "quit");
                 return Ok(());
             }
-            Ok(tray::Cmd::Refresh) => {}
+            // (the power setting may have changed too)
+            Ok(tray::Cmd::Refresh) => power_checked = None,
             // no tray on this desktop: end this process only, the window stays
             Ok(tray::Cmd::Unavailable) => return Ok(()),
             Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
