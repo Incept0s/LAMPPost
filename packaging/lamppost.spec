@@ -198,7 +198,7 @@ fi \
 %{_datadir}/%{appname}/addons/node/
 
 %changelog
-* Mon Sep 28 2026 Incept0s <noreply@users.noreply.github.com> - 2.0-1
+* Wed Sep 30 2026 Incept0s <noreply@users.noreply.github.com> - 2.0-1
 - New optional subpackages lamppost-db (database instances) and
   lamppost-node (Vite and npm dev servers)
 
