@@ -37,6 +37,13 @@ Known and intentional trade-offs:
   `pkexec` running the distribution's package manager. For the last one, the
   privileged step receives module names only and works out the package list
   itself, so no package names can be injected.
+* The mail inbox treats mail as untrusted input: one tool only reads the
+  files (ids are file names matched against a fixed pattern, attachment names
+  never become paths), a mail's HTML is shown in a sandboxed frame under a
+  Content-Security-Policy that allows no scripts and no network access, and
+  attachments are always sent as downloads. Deleting needs a POST with a
+  token from the page, and requests under a foreign host name are refused
+  (DNS rebinding). Caught mail is saved with mode 0600.
 * The addons keep to this: their servers run as your user (MySQL and MongoDB
   in rootless Podman, published on `127.0.0.1` only). The one root step,
   installing a distribution's Node.js version, runs `pkexec dnf` with a

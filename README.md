@@ -130,7 +130,7 @@ takes effect.
 Open **LAMPPost Control Panel** from the app grid, press **Start** next to
 Apache and MariaDB, and open <http://localhost/>.
 
-* **Admin** opens the module (the dashboard, phpMyAdmin, your mail folder).
+* **Admin** opens the module (the dashboard, phpMyAdmin, the mail inbox).
 * **Config** opens its configuration file in your editor.
 * **Logs** opens its log file.
 * **Updates** shows the installed versions and installs newer ones.
@@ -157,10 +157,32 @@ when saving files.
 /opt/lamppost/lamppost status
 /opt/lamppost/lamppost missing tomcat     # packages a module still needs
 /opt/lamppost/lamppost install tomcat     # install them (asks for the password once)
+/opt/lamppost/lamppost mail list          # the caught mails; also: show, attachment, delete, clear
 ```
 
 XAMPP's module names still work: `mysql`, `filezilla` and `mercury` are
 accepted as aliases.
+
+### The mail inbox
+
+Mail from PHP's `mail()` and anything sent to SMTP `localhost:25` is never
+delivered: it is caught and shown at <http://localhost/dashboard/mail.php>
+(the Mail Catcher's **Admin** button). The inbox lists sender, subject and
+date, shows a mail as HTML, plain text or source, downloads attachments and
+deletes one mail or all of them. It updates by itself while its tab is
+visible - every 5 seconds, every 20 when LAMPPost is saving power
+(Config › Power).
+
+A mail's HTML is shown in a sandboxed frame: its scripts never run, and
+images from the internet load only after **Load images**.
+
+```bash
+/opt/lamppost/lamppost mail list
+/opt/lamppost/lamppost mail show latest             # or an id from the list; --html, --text, --raw
+/opt/lamppost/lamppost mail attachment latest 1 --out invoice.pdf
+/opt/lamppost/lamppost mail delete <id>
+/opt/lamppost/lamppost mail clear
+```
 
 ## Where everything lives
 
@@ -175,7 +197,7 @@ accepted as aliases.
     mariadb/bin/mysql            database client for LAMPPost's database
     phpMyAdmin/config.inc.php    phpMyAdmin settings -> /phpmyadmin/
     ftp/lamppost-ftp.ini         FTP users and passwords -> ftp://localhost/
-    mail/, mailoutput/           mail catcher log, caught mails (*.eml)
+    mail/, mailoutput/           mail catcher and its log, caught mails (*.eml, readable only by you)
     tomcat/                      Tomcat base -> http://localhost:8080/
     lamppost                     command line tool
     lamppost-control             control panel
@@ -361,6 +383,9 @@ configured for convenience, not for the open internet:
   (`net.ipv4.ip_unprivileged_port_start = 21`), so LAMPPost can use port 80
   without root. This also lets any other program of any user bind those ports.
   `./uninstall.sh` puts the limit back to 1024.
+* Caught mail is readable only by your user, and the inbox page answers on
+  `localhost` only. It never runs a mail's scripts, but it does show whatever
+  a mail claims - treat links in test mail as you would in real mail.
 * The addons follow the same rule: database instances and apps listen on
   `127.0.0.1` only, and their databases have no passwords either. The Adminer
   page at `/adminer/` answers requests from this computer only.

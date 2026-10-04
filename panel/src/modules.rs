@@ -13,7 +13,8 @@ pub struct Entry {
 
 pub enum Admin {
     Url(&'static str),
-    Dir(PathBuf),
+    /// a page of the web dashboard; while Apache is stopped, its folder
+    Page(&'static str, PathBuf),
 }
 
 pub struct Module {
@@ -113,8 +114,8 @@ pub fn all() -> Vec<Module> {
             ports: &[25],
             pidfile: path("mail/mail.pid"),
             pattern: path("mail/mail-catcher").display().to_string(),
-            engine: "aiosmtpd - saves mail to mailoutput instead of sending it",
-            admin: Admin::Dir(path("mailoutput")),
+            engine: "aiosmtpd - catches mail instead of sending it; Admin opens the inbox",
+            admin: Admin::Page("http://localhost/dashboard/mail.php", path("mailoutput")),
             configs: vec![
                 entry("Browse: mail", path("mail")),
                 entry("Browse: mailoutput", path("mailoutput")),

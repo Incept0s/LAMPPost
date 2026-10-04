@@ -8,6 +8,7 @@
 #   lamppost status               show all modules
 #   lamppost missing [module...]  list distribution packages a module still needs
 #   lamppost install [module...]  install them (asks for the password once)
+#   lamppost mail ...             read the caught mails: list, show, attachment, delete, clear
 #   lamppost db ...               database instances (lamppost-db addon)
 #   lamppost app ...              Vite and npm dev servers (lamppost-node addon)
 #
@@ -450,6 +451,10 @@ case "$cmd" in
         install_modules "${mods[@]}"; exit $? ;;
     __root-install)
         root_install "$@"; exit $? ;;
+    mail)
+        # the caught mails (the web dashboard's inbox uses the same tool)
+        [ -x "${PYTHON_BIN:-}" ] || { echo "lamppost: 'mail' needs python3." >&2; exit 3; }
+        exec "$PYTHON_BIN" "$PREFIX/mail/lamppost-mail" --prefix "$PREFIX" "$@" ;;
     db|app)
         # the optional addons bring their own command line tools
         addon=db
@@ -468,6 +473,6 @@ case "$cmd" in
         fi
         exec "$addon_cli" "$@" ;;
     *)
-        sed -n '3,19p' "$0" | sed 's/^# \{0,1\}//'
+        sed -n '3,20p' "$0" | sed 's/^# \{0,1\}//'
         exit 2 ;;
 esac

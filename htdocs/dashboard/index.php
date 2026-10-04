@@ -96,6 +96,7 @@ $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES);
     <nav>
       <a href="/dashboard/phpinfo.php">PHPInfo</a>
       <a href="/phpmyadmin/">phpMyAdmin</a>
+      <a href="/dashboard/mail.php">Mail</a>
       <a href="http://localhost:8080/">Tomcat</a>
       <a href="/server-status">Server status</a>
     </nav>
@@ -161,7 +162,7 @@ $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES);
     <table>
       <tr><td>Websites</td><td><code>/opt/lamppost/htdocs</code></td></tr>
       <tr><td>Databases</td><td>phpMyAdmin (user <code>root</code>, no password) or <code>/opt/lamppost/mariadb/bin/mysql</code></td></tr>
-      <tr><td>Sent mail</td><td><code>/opt/lamppost/mailoutput</code> - mail() and SMTP to localhost:25 are saved here, never sent</td></tr>
+      <tr><td>Sent mail</td><td><a class="app" href="/dashboard/mail.php">Mail inbox</a> - mail() and SMTP to localhost:25 are caught there (<code>/opt/lamppost/mailoutput</code>), never sent</td></tr>
       <tr><td>FTP</td><td><code>ftp://localhost</code> - user and password in <code>/opt/lamppost/ftp/lamppost-ftp.ini</code> (lands in htdocs)</td></tr>
       <tr><td>Settings</td><td>Control Panel &rarr; Config, or the files in <code>/opt/lamppost</code></td></tr>
     </table>

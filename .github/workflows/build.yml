@@ -17,18 +17,40 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck php-cli
       - name: Shell scripts
         run: |
-          bash -n install.sh uninstall.sh src/lamppost src/distro.sh src/addon-lib.sh
+          bash -n install.sh uninstall.sh src/lamppost src/distro.sh src/addon-lib.sh tests/*.sh
           shellcheck -S warning -x install.sh uninstall.sh src/lamppost src/distro.sh src/addon-lib.sh \
                      addons/*/bin/* addons/db/engines/*.sh \
-                     packaging/build-deb.sh packaging/build-appimage.sh
+                     packaging/build-deb.sh packaging/build-appimage.sh tests/*.sh
       - name: PHP syntax
         run: |
-          php -l htdocs/index.php && php -l htdocs/dashboard/index.php
+          php -l htdocs/index.php && php -l htdocs/dashboard/index.php && php -l htdocs/dashboard/mail.php
           php -l addons/db/adminer/index.php && php -l templates/phpMyAdmin/config.inc.php
       - name: Python servers
-        run: python3 -m py_compile src/lamppost-ftpd src/mail-catcher
+        run: python3 -m py_compile src/lamppost-ftpd src/mail-catcher src/lamppost-mail
       - name: Control panel
         run: cd panel && cargo build --release && cargo clippy --release -- -D warnings && cargo test --release
+
+  test:
+    # start -> check -> stop on every supported distribution family
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["fedora:43", "debian:13", "ubuntu:24.04"]
+    container: ${{ matrix.image }}
+    steps:
+      - name: Install what the tests need
+        run: |
+          if command -v dnf >/dev/null; then
+            dnf -y install --setopt=install_weak_deps=False make findutils util-linux python3 python3-aiosmtpd php-cli curl
+          else
+            apt-get update -qq
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+              make python3 python3-aiosmtpd php-cli curl ca-certificates
+          fi
+      - uses: actions/checkout@v4
+      - name: Functional tests
+        run: make test
 
   rpm:
     # built on the oldest supported Fedora: an RPM built on a newer one needs its

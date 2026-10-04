@@ -1236,18 +1236,25 @@ impl App {
             self.toggle(&key);
         }
         if let Some(index) = admin {
+            // a dashboard page needs Apache; without it the folder opens
+            let apache = self.modules.iter().any(|m| m.key == "apache" && m.running());
             let (name, target) = {
                 let module = &self.modules[index];
                 (module.name.to_string(), match &module.admin {
                     Admin::Url(url) => url.to_string(),
-                    Admin::Dir(dir) => dir.display().to_string(),
+                    Admin::Page(url, _) if apache => url.to_string(),
+                    Admin::Page(_, dir) => dir.display().to_string(),
                 })
             };
             self.log(&name, format!("Opening {target}"));
             let opened = match &self.modules[index].admin {
                 Admin::Url(url) => cli::open_url(url),
-                Admin::Dir(dir) => cli::open_path(dir),
+                Admin::Page(url, _) if apache => cli::open_url(url),
+                Admin::Page(_, dir) => cli::open_path(dir),
             };
+            if !apache && matches!(self.modules[index].admin, Admin::Page(..)) {
+                self.log(&name, "Start Apache to read the mail in the browser (http://localhost/dashboard/mail.php)");
+            }
             if !opened {
                 self.error(&name, "Could not open it - is xdg-open installed?");
             }
@@ -2035,7 +2042,7 @@ impl App {
                 ("Apache", "Apache HTTP Server + PHP-FPM", "80, 443"),
                 ("MariaDB", "MariaDB server, with phpMyAdmin", "3306"),
                 ("FTP Server", "pyftpdlib, accounts in lamppost-ftp.ini", "21"),
-                ("Mail Catcher", "aiosmtpd, saves mail to mailoutput/", "25"),
+                ("Mail Catcher", "aiosmtpd; inbox: Admin, or \"lamppost mail\"", "25"),
                 ("Tomcat", "Apache Tomcat", "8080, 8005"),
             ];
             // the installed addons, in the same table style under their own caption

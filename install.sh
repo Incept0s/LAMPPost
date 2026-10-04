@@ -346,6 +346,10 @@ put "$SRC/src/distro.sh" "$PREFIX/distro.sh" 644
 put "$SRC/src/addon-lib.sh" "$PREFIX/addon-lib.sh" 644
 put "$SRC/src/lamppost-ftpd" "$PREFIX/ftp/lamppost-ftpd" 755
 put "$SRC/src/mail-catcher" "$PREFIX/mail/mail-catcher" 755
+put "$SRC/src/lamppost-mail" "$PREFIX/mail/lamppost-mail" 755
+# caught mail is private: 2.0 saved it readable for every user of this computer
+chmod 700 "$PREFIX/mailoutput"
+find "$PREFIX/mailoutput" -maxdepth 1 -type f -name 'mail-*.eml' -exec chmod 600 {} +
 sed "s|@PREFIX@|$PREFIX|g" "$SRC/src/mailtodisk" > "$PREFIX/mailtodisk/mailtodisk"
 chmod 755 "$PREFIX/mailtodisk/mailtodisk"
 install -m 644 "$SRC/assets/lamppost.svg" "$PREFIX/icons/lamppost.svg"

@@ -41,7 +41,8 @@ class DiskHandler:
             f"X-LAMPPost-Mail-From: {envelope.mail_from}\r\n"
             f"X-LAMPPost-Rcpt-To: {', '.join(envelope.rcpt_tos)}\r\n"
         ).encode()
-        with open(path, "wb") as fh:
+        # caught mail often holds password-reset links: only the owner reads it
+        with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as fh:
             fh.write(header + envelope.original_content)
         self.log(f"saved {name}  from={envelope.mail_from}  to={','.join(envelope.rcpt_tos)}")
         return "250 OK: message saved by LAMPPost (not delivered)"
@@ -91,7 +92,7 @@ def main():
             sys.exit("mail-catcher: running as root requires --user")
         drop_privileges(args.user)
     os.umask(0o022)
-    os.makedirs(outdir, exist_ok=True)
+    os.makedirs(outdir, mode=0o700, exist_ok=True)
 
     daemonize()
     with open(pidfile, "w") as fh:

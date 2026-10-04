@@ -50,6 +50,7 @@ Usage:
 
 Starting and stopping also works without the panel:
   lamppost start|stop|status [module...]
+  lamppost mail ...   read the caught mails (list, show, delete, clear)
   lamppost db ...     database instances (lamppost-db addon)
   lamppost app ...    Vite and npm dev servers (lamppost-node addon)
 ";

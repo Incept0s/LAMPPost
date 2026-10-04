@@ -4,6 +4,35 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+* **Mail inbox** in the web dashboard (`http://localhost/dashboard/mail.php`,
+  the Mail Catcher's Admin button): the caught mails with sender, subject and
+  date; each one as HTML, plain text or source; attachment download; delete
+  one or all. It updates by itself while its tab is visible - every 5 s,
+  every 20 s when Config › Power is saving power.
+* `lamppost mail list|show|attachment|delete|clear|status`: the same from a
+  terminal (`show latest` is the newest mail). The inbox page uses this tool,
+  so both read mail with the same code.
+* `make test` and a CI job that runs the functional tests (`tests/*.sh`) on
+  Fedora 43, Debian 13 and Ubuntu 24.04: the mail catcher is started, mails
+  are sent, read and deleted through the tool and the page, and it is stopped.
+
+### Changed
+* The Mail Catcher's Admin button opens the inbox; while Apache is stopped it
+  opens the folder, as before.
+
+### Security
+* A mail's HTML is shown in a sandboxed frame without scripts, under a
+  Content-Security-Policy that loads nothing from the network; images from
+  the internet only after "Load images". Attachments are always downloads.
+* Caught mail is now saved readable only by your user (0600, folder 0700);
+  2.0 saved it readable for every user of the computer. Updating changes the
+  mails that are already there.
+* Deleting from the inbox needs a token from the page, and the inbox refuses
+  requests under a foreign host name.
+
 ## [2.0] - 2026-09-30
 
 Two optional addons, each a package of its own. Without them LAMPPost
