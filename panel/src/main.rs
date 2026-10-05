@@ -16,6 +16,7 @@ mod databases;
 mod ini;
 mod modules;
 mod packages;
+mod php;
 mod power;
 mod settings;
 mod sysinfo;
@@ -51,6 +52,7 @@ Usage:
 Starting and stopping also works without the panel:
   lamppost start|stop|status [module...]
   lamppost mail ...   read the caught mails (list, show, delete, clear)
+  lamppost php ...    more PHP versions (list, add, remove, use, default)
   lamppost db ...     database instances (lamppost-db addon)
   lamppost app ...    Vite and npm dev servers (lamppost-node addon)
 ";

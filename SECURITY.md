@@ -37,6 +37,13 @@ Known and intentional trade-offs:
   `pkexec` running the distribution's package manager. For the last one, the
   privileged step receives module names only and works out the package list
   itself, so no package names can be injected.
+* More PHP versions are strictly opt-in. `lamppost php add` asks before it
+  adds the one extra package source, writes it limited to side-by-side PHP
+  packages (Fedora: `includepkgs`; Debian/Ubuntu: apt priority 100, only
+  `php-common` at 500) and uses signing keys shipped with LAMPPost. Its root
+  step receives a verb and a version number that must match a fixed pattern.
+  Removing the last version, or `uninstall.sh`, removes source, keys and
+  packages again.
 * The mail inbox treats mail as untrusted input: one tool only reads the
   files (ids are file names matched against a fixed pattern, attachment names
   never become paths), a mail's HTML is shown in a sandboxed frame under a

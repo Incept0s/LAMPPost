@@ -1,0 +1,19 @@
+Signing keys of the package sources "lamppost php add" can enable. They are
+shipped with LAMPPost instead of being downloaded as root, so what is trusted
+is fixed when LAMPPost is released. Fetched 2026-10-05 over HTTPS:
+
+remi2025.asc  Remi's RPM repository 2025 (Fedora 42, 43)
+              8383 3E46 87A4 AA03 B6AC  94F2 0615 6696 8F1F 4B2D
+              https://rpms.remirepo.net/RPM-GPG-KEY-remi2025
+remi2026.asc  Remi's RPM repository 2026 (Fedora 44, 45)
+              2E37 5FE2 4EDF F0F2 E0D8  E165 ED5B 58C5 BEFA 00E2
+              https://rpms.remirepo.net/RPM-GPG-KEY-remi2026
+sury.gpg      DEB.SURY.ORG Automatic Signing Key (Debian)
+              1505 8500 A023 5D97 F5D1  0063 B188 E2B6 95BD 4743
+              https://packages.sury.org/php/apt.gpg
+ondrej.gpg    Launchpad PPA for Ondrej Sury (Ubuntu, ppa:ondrej/php)
+              B8DC 7E53 9466 56EF BCE4  C1DD 71DA EAAB 4AD4 CAB6
+              keyserver.ubuntu.com
+
+A new Fedora release with a new Remi key needs the key added here and in
+src/php-versions.sh (phpv_root_source).

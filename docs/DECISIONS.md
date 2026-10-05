@@ -5,9 +5,9 @@ a new feature and reuse what is here instead of inventing a second way.
 
 ## Scope after 2.0 (2026-10-05)
 
-Accepted, in this order (shortest work first): mail inbox, Redis/Valkey
-engine, linking apps to databases, log viewer, virtual hosts, project
-export/import, multiple PHP versions. Dropped: local HTTPS CA, Apache proxy
+Accepted: mail inbox, Redis/Valkey engine, linking apps to databases, log
+viewer, virtual hosts, project export/import, multiple PHP versions. Built
+in the order the user asks for: mail inbox, PHP versions, Valkey, log viewer. Dropped: local HTTPS CA, Apache proxy
 for Node apps, one-click WordPress/Laravel.
 
 ## Mail inbox (2026-10-05)
@@ -38,3 +38,42 @@ for Node apps, one-click WordPress/Laravel.
 9. **Tests** are shell scripts in `tests/`, run by `make test` and by CI on
    Fedora, Debian and Ubuntu containers. They use a temporary prefix and
    ports above 1024, and switch to `nobody` when started as root.
+
+## More PHP versions (2026-10-05)
+
+The one exception to "distribution packages only", approved by the user.
+
+1. **Strictly opt-in.** Nothing changes until `lamppost php add <version>`;
+   it names the source and asks (`--yes` for programs). The distribution's
+   PHP is never replaced and stays the default.
+2. **One source per distribution, as narrow as it can be.** Fedora: Remi's
+   repository through our own repo file with `includepkgs=php[0-9][0-9]*`
+   (not remi-release). Debian: packages.sury.org, Ubuntu: ondrej/php PPA,
+   pinned at priority 100 with `php-common` at 500 - the distribution's
+   php-common Breaks other versions' packages, so that one package has to
+   come from the source. Checked in containers: nothing else is taken.
+3. **Keys ship with LAMPPost** (`src/php-keys/`, fingerprints in its
+   README). A new Remi key (new Fedora releases) means a LAMPPost update.
+4. **Root step**: `pkexec lamppost __root-php add|remove|purge-all [version]`;
+   the version must match `^(5\.6|7\.[0-4]|[89]\.[0-9])$`, the package list
+   is built from it. Same pattern as `__root-install`.
+5. **Selection is per folder of htdocs** (`php/versions.ini`, generated
+   `apache/conf/extra/httpd-php-versions.conf` with `<Directory>` blocks).
+   A virtual host is a folder, so vhosts will reuse this unchanged - do not
+   add a per-hostname setting.
+6. **LAMPPost's own pages** (htdocs/dashboard, htdocs/adminer) and
+   phpMyAdmin always run the distribution's PHP: they are written for it.
+7. **One PHP-FPM per version**, started and stopped with Apache, only for
+   versions something is set to; `pm = ondemand`. Its config is derived and
+   rewritten at every start. All versions share `php/php.ini`.
+8. **Offered versions**: 5.6 up to the newest the source has (Fedora: 7.4
+   up). End of life is a table in `phpv_eol` - one line per new PHP release.
+9. **Clean removal**: removing the last version removes source, keys, pin,
+   the packages that came along (recorded in `/var/lib/lamppost-php` on
+   Debian/Ubuntu) and puts `php-common` back; `uninstall.sh` calls the same.
+10. **Changes apply with `httpd -k graceful`** after a config test, never a
+    restart. Reuse `phpv_apply` as the model for generated Apache config.
+11. **Tests that need root or a package source** live in `tests/container/`
+    and refuse to run outside a container; CI runs them per distribution.
+12. **Membership tests in scripts with `pipefail` never use `| grep -q`**
+    (grep leaves early, the pipeline counts as failed) - see `phpv_in`.

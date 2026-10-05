@@ -1,5 +1,6 @@
 //! The control panel window: module list, log, dialogs and the tray.
 mod db;
+mod php;
 mod webapps;
 
 use crate::modules::{self, Admin, Module};
@@ -36,6 +37,8 @@ pub enum Msg {
     Apps { args: Vec<String>, code: i32, output: String },
     /// the watcher thread saw a module, instance or app change
     StateChanged,
+    /// a "lamppost php ..." run finished: its arguments, exit code, output
+    Php { args: Vec<String>, code: i32, output: String },
 }
 
 struct LogLine {
@@ -63,6 +66,7 @@ enum Dialog {
     RestoreDatabase,
     NodeVersions,
     AppNode,
+    PhpVersions,
 }
 
 /// What the window shows above the log. The tabs only appear when an addon
@@ -124,6 +128,7 @@ pub struct App {
     tab: Tab,
     db: db::DbState,
     apps: webapps::AppsState,
+    php: php::PhpState,
     /// an update replaced this program: offer a restart
     updated: bool,
 }
@@ -185,6 +190,7 @@ impl App {
             tab: Tab::Modules,
             db: db::DbState::new(),
             apps: webapps::AppsState::new(),
+            php: php::PhpState::default(),
             updated: false,
         };
         app.startup_log();
@@ -446,6 +452,7 @@ impl App {
                 Msg::DbContainers(running) => self.db_containers(running),
                 Msg::Apps { args, code, output } => self.apps_finished(args, code, output),
                 Msg::StateChanged => self.next_refresh = Instant::now(),
+                Msg::Php { args, code, output } => self.php_finished(args, code, output),
             }
         }
     }
@@ -1124,6 +1131,7 @@ impl App {
         let mut clicked: Option<String> = None;
         let mut admin: Option<usize> = None;
         let mut open: Option<std::path::PathBuf> = None;
+        let mut php_versions = false;
 
         for index in 0..self.modules.len() {
             if index > 0 {
@@ -1217,6 +1225,13 @@ impl App {
                                 ui.close();
                             }
                         }
+                        if key == "apache" {
+                            ui.separator();
+                            if ui.button("PHP versions…").clicked() {
+                                php_versions = true;
+                                ui.close();
+                            }
+                        }
                     });
                     let log_button = plain_button(ui, "Logs", 80.0);
                     egui::Popup::menu(&log_button).show(|ui| {
@@ -1234,6 +1249,9 @@ impl App {
 
         if let Some(key) = clicked {
             self.toggle(&key);
+        }
+        if php_versions {
+            self.open_php_versions();
         }
         if let Some(index) = admin {
             // a dashboard page needs Apache; without it the folder opens
@@ -1394,6 +1412,7 @@ impl App {
             Dialog::RestoreDatabase => self.restore_database_dialog(ctx),
             Dialog::NodeVersions => self.node_versions_dialog(ctx),
             Dialog::AppNode => self.app_node_dialog(ctx),
+            Dialog::PhpVersions => self.php_versions_dialog(ctx),
         }
     }
 
@@ -2039,7 +2058,7 @@ impl App {
             let width = |i: usize| if i == 1 { flexible } else { widths[i] };
             let mono = FontId::monospace(12.5);
             let rows = [
-                ("Apache", "Apache HTTP Server + PHP-FPM", "80, 443"),
+                ("Apache", "Apache HTTP Server + PHP-FPM; more PHP versions in its Config menu", "80, 443"),
                 ("MariaDB", "MariaDB server, with phpMyAdmin", "3306"),
                 ("FTP Server", "pyftpdlib, accounts in lamppost-ftp.ini", "21"),
                 ("Mail Catcher", "aiosmtpd; inbox: Admin, or \"lamppost mail\"", "25"),

@@ -15,11 +15,27 @@ All notable changes to this project are documented here. The format follows
 * `lamppost mail list|show|attachment|delete|clear|status`: the same from a
   terminal (`show latest` is the newest mail). The inbox page uses this tool,
   so both read mail with the same code.
+* **More PHP versions** next to the distribution's: `lamppost php
+  list|add|remove|use|default` and Apache › Config › "PHP versions…" in the
+  control panel. A version is chosen per folder of `htdocs`, or as the
+  default for all of it; each one runs its own PHP-FPM as your user and gets
+  a `php<version>` command in `/opt/lamppost/php/bin`. Strictly opt-in: the
+  versions come from one extra package source (Fedora: Remi's repository,
+  7.4 and newer; Debian: packages.sury.org and Ubuntu: the ondrej/php PPA,
+  5.6 and newer), added only when you ask, limited to PHP packages, and
+  removed again with the last added version or by `uninstall.sh`.
+* A CI job installs LAMPPost in Fedora 43, Debian 13 and Ubuntu 24.04
+  containers, adds PHP versions, serves pages with them and removes them
+  (`tests/container/php-versions.sh`).
 * `make test` and a CI job that runs the functional tests (`tests/*.sh`) on
   Fedora 43, Debian 13 and Ubuntu 24.04: the mail catcher is started, mails
   are sent, read and deleted through the tool and the page, and it is stopped.
 
 ### Changed
+* On Debian and Ubuntu, "the distribution's PHP" is the version the
+  distribution's `php-fpm` package names, no longer the highest one installed.
+* `install.sh` and `uninstall.sh` no longer stop where `/etc/sysctl.d` is
+  missing or the port setting cannot be written (containers).
 * The Mail Catcher's Admin button opens the inbox; while Apache is stopped it
   opens the folder, as before.
 

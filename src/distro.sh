@@ -23,10 +23,21 @@ APACHE_MODDIR=$(first_dir /usr/lib64/httpd/modules /usr/lib/httpd/modules /usr/l
 
 # PHP-FPM: Debian names the binary after the PHP version (php-fpm8.3)
 PHPFPM_BIN=$(first_file /usr/bin/php-fpm /usr/sbin/php-fpm || true)
-if [ -z "${PHPFPM_BIN:-}" ]; then
-    PHPFPM_BIN=$(ls -1 /usr/sbin/php-fpm* /usr/bin/php-fpm* 2>/dev/null | sort -V | tail -n1 || true)
-fi
 PHP_BIN=$(first_file /usr/bin/php || true)
+if [ -z "${PHPFPM_BIN:-}" ]; then
+    _fpm=$(ls -1 /usr/sbin/php-fpm[0-9]* /usr/bin/php-fpm[0-9]* 2>/dev/null | sort -V || true)
+    if [ "$(printf '%s\n' "$_fpm" | grep -c .)" -gt 1 ]; then
+        # several versions ("lamppost php add" installs more): the
+        # distribution's own is the one its php-fpm package depends on
+        _own=$(dpkg-query -W -f='${Depends}' php-fpm 2>/dev/null | grep -o 'php[0-9.]*-fpm' | head -n1 || true)
+        PHPFPM_BIN=$(first_file "/usr/sbin/php-fpm${_own:3:3}" || true)
+    fi
+    [ -n "${PHPFPM_BIN:-}" ] || PHPFPM_BIN=$(printf '%s\n' "$_fpm" | tail -n1)
+    # the php command of the same version (/usr/bin/php follows the newest)
+    _own=${PHPFPM_BIN##*php-fpm}
+    [ -n "$_own" ] && [ -x "/usr/bin/php$_own" ] && PHP_BIN=/usr/bin/php$_own
+    unset _fpm _own
+fi
 
 # MariaDB
 MARIADBD_BIN=$(first_file /usr/bin/mariadbd /usr/sbin/mariadbd /usr/sbin/mysqld || true)

@@ -163,6 +163,55 @@ when saving files.
 XAMPP's module names still work: `mysql`, `filezilla` and `mercury` are
 accepted as aliases.
 
+### More PHP versions
+
+Your distribution's PHP is the default and always stays. When a project needs
+another version, add it and choose it per folder of `htdocs`:
+
+```bash
+/opt/lamppost/lamppost php list                       # what is there, what can be added
+/opt/lamppost/lamppost php add 8.3                    # asks first, then for your password
+/opt/lamppost/lamppost php use 8.3 --folder shop      # http://localhost/shop/ runs PHP 8.3
+/opt/lamppost/lamppost php default 8.3                # everything else in htdocs
+/opt/lamppost/lamppost php use distribution --folder shop
+/opt/lamppost/lamppost php remove 8.3
+/opt/lamppost/php/bin/php8.3 -v                       # that version in a terminal
+```
+
+In the control panel: Apache › **Config** › **PHP versions…**
+
+**This is the one place where LAMPPost goes beyond your distribution's
+packages, and only when you ask for it.** No distribution ships several PHP
+versions, so they come from the people who package PHP for the distributions:
+
+| Distribution | Source | Versions |
+|---|---|---|
+| Fedora | [Remi's RPM repository](https://rpms.remirepo.net/) | 7.4 and newer |
+| Debian | [packages.sury.org](https://packages.sury.org/php/) | 5.6 and newer |
+| Ubuntu | the [ondrej/php PPA](https://launchpad.net/~ondrej/+archive/ubuntu/php) | 5.6 and newer |
+
+What that means, and how LAMPPost limits it:
+
+* A package source outside your distribution can install software as root
+  whenever you update your system. LAMPPost adds it **limited to PHP packages
+  that install next to your distribution's PHP**: on Fedora nothing else can
+  come from it at all; on Debian and Ubuntu it ranks below your distribution,
+  so it never replaces one of its packages on an upgrade. The one exception
+  there is the small helper package `php-common`, which has to come from the
+  same source.
+* The source's signing keys ship with LAMPPost (`src/php-keys/`), they are
+  not downloaded as root.
+* Old versions are marked "end of life": php.net no longer fixes security
+  problems in them. The packagers keep patching some of them for a while,
+  but treat such a version as what it is - for old projects on your own
+  computer only.
+* Every added version runs its own PHP-FPM as your user, only while Apache
+  runs and something is set to it. LAMPPost's own pages (dashboard, Adminer)
+  always use the distribution's PHP, and so does phpMyAdmin.
+* All versions share `/opt/lamppost/php/php.ini`.
+* Removing the last added version removes the package source, its keys and
+  everything that came with it. `./uninstall.sh` does the same.
+
 ### The mail inbox
 
 Mail from PHP's `mail()` and anything sent to SMTP `localhost:25` is never
@@ -383,6 +432,9 @@ configured for convenience, not for the open internet:
   (`net.ipv4.ip_unprivileged_port_start = 21`), so LAMPPost can use port 80
   without root. This also lets any other program of any user bind those ports.
   `./uninstall.sh` puts the limit back to 1024.
+* `lamppost php add` adds a package source outside your distribution (see
+  [More PHP versions](#more-php-versions)); it asks before it does, and old
+  PHP versions no longer get security fixes from php.net.
 * Caught mail is readable only by your user, and the inbox page answers on
   `localhost` only. It never runs a mail's scripts, but it does show whatever
   a mail claims - treat links in test mail as you would in real mail.
@@ -437,6 +489,10 @@ can run at a time. Both can stay installed.
   packages go through `pkexec` and your package manager. For missing packages
   the privileged step receives module names only and works out the package list
   itself, so nothing else can be slipped in.
+* **Distribution packages, with one opt-in exception.** More PHP versions
+  (`lamppost php add`) come from one extra package source, limited to PHP -
+  see [More PHP versions](#more-php-versions). Nothing of it exists on your
+  system until you add a version.
 * **No bundled servers.** The panel writes configuration files and starts your
   distribution's binaries with them (`httpd -f`, `mariadbd --defaults-file`,
   …). Security updates arrive through your package manager like everything

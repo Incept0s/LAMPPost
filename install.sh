@@ -63,6 +63,7 @@ if [ "${1:-}" = "--root-part" ]; then
 
     # Normal programs may use ports from 21 up (FTP 21, mail 25, web 80/443),
     # so every LAMPPost module can run as the user - no root, no password.
+    mkdir -p "$(dirname "$SYSCTL_CONF")"
     cat > "$SYSCTL_CONF" <<'EOF'
 # LAMPPost: allow normal programs to use ports from 21 upwards (FTP 21,
 # SMTP 25, HTTP 80, HTTPS 443), so LAMPPost runs without root.
@@ -344,6 +345,10 @@ rm -rf "$PREFIX/panel" "$PREFIX/fonts"
 put "$SRC/src/lamppost" "$PREFIX/lamppost" 755
 put "$SRC/src/distro.sh" "$PREFIX/distro.sh" 644
 put "$SRC/src/addon-lib.sh" "$PREFIX/addon-lib.sh" 644
+put "$SRC/src/php-versions.sh" "$PREFIX/php-versions.sh" 644
+# signing keys of the package sources "lamppost php add" can enable
+mkdir -p "$PREFIX/php/keys"
+for key in "$SRC"/src/php-keys/*; do put "$key" "$PREFIX/php/keys/$(basename "$key")" 644; done
 put "$SRC/src/lamppost-ftpd" "$PREFIX/ftp/lamppost-ftpd" 755
 put "$SRC/src/mail-catcher" "$PREFIX/mail/mail-catcher" 755
 put "$SRC/src/lamppost-mail" "$PREFIX/mail/lamppost-mail" 755

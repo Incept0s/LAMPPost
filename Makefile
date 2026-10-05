@@ -7,6 +7,8 @@ TARBALL := $(NAME)-$(VERSION).tar.gz
 TOPDIR  := $(CURDIR)/rpmbuild
 ADDON_SCRIPTS := $(wildcard addons/*/bin/* addons/*/engines/*.sh)
 TESTS := $(wildcard tests/*.sh)
+# run as root inside a throw-away container only (see their headers)
+CONTAINER_TESTS := $(wildcard tests/container/*.sh)
 
 .PHONY: help install uninstall lint test panel tarball rpm deb appimage dist clean
 
@@ -29,11 +31,11 @@ uninstall:
 	./uninstall.sh
 
 lint:
-	bash -n install.sh uninstall.sh src/lamppost src/distro.sh src/addon-lib.sh $(ADDON_SCRIPTS) $(TESTS)
+	bash -n install.sh uninstall.sh src/lamppost src/distro.sh src/addon-lib.sh src/php-versions.sh $(ADDON_SCRIPTS) $(TESTS) $(CONTAINER_TESTS)
 	cd panel && cargo build --release --quiet
 	python3 -m py_compile src/lamppost-ftpd src/mail-catcher src/lamppost-mail
 	@if command -v shellcheck >/dev/null; then \
-	    shellcheck -S warning -x install.sh uninstall.sh src/lamppost src/distro.sh src/addon-lib.sh $(ADDON_SCRIPTS) $(TESTS); \
+	    shellcheck -S warning -x install.sh uninstall.sh src/lamppost src/distro.sh src/addon-lib.sh src/php-versions.sh $(ADDON_SCRIPTS) $(TESTS) $(CONTAINER_TESTS); \
 	else echo "shellcheck not installed - skipped"; fi
 	@if command -v php >/dev/null; then \
 	    php -l htdocs/index.php > /dev/null && php -l htdocs/dashboard/index.php > /dev/null && \

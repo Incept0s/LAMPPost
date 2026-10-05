@@ -18,10 +18,22 @@ if [ "${1:-}" = "--root-part" ]; then
     [ "$(id -u)" -eq 0 ] || exit 1
     owner=$2 purge=$3
     rm -f "$SYSCTL_CONF"
-    sysctl -q -w net.ipv4.ip_unprivileged_port_start=1024
+    # (in a container or a locked-down kernel this cannot be written; the
+    # rest of the clean-up still has to run)
+    sysctl -q -w net.ipv4.ip_unprivileged_port_start=1024 2>/dev/null || true
     gpasswd -d "$owner" apache >/dev/null 2>&1 || true
     if [ -f "$PMA_CONF" ]; then
         sed -i '/^\/\* LAMPPost: use LAMPPost/,/^}$/d' "$PMA_CONF"
+    fi
+    # PHP versions added with "lamppost php add": their packages, the package
+    # source they came from and its keys
+    if [ -e /etc/yum.repos.d/lamppost-php.repo ] || [ -e /etc/apt/sources.list.d/lamppost-php.sources ]; then
+        [ -x "$PREFIX/lamppost" ] && { "$PREFIX/lamppost" __root-php purge-all || true; }
+        # whatever happened above: the source itself never stays behind
+        rm -f /etc/yum.repos.d/lamppost-php.repo /etc/pki/rpm-gpg/RPM-GPG-KEY-lamppost-remi2025 \
+              /etc/pki/rpm-gpg/RPM-GPG-KEY-lamppost-remi2026 /etc/apt/sources.list.d/lamppost-php.sources \
+              /etc/apt/preferences.d/lamppost-php /usr/share/keyrings/lamppost-php.gpg
+        rm -rf /var/lib/lamppost-php
     fi
     # leftovers of LIXAMPP, the old name of this project
     rm -f /etc/sysctl.d/50-lixampp.conf
