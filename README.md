@@ -51,7 +51,7 @@ Two optional addons, each a package of its own, add tabs to the panel:
 
 | Addon | Adds | Details |
 |-------|------|---------|
-| **lamppost-db** | As many database instances as you like: PostgreSQL, SQLite, more MariaDB servers, MySQL and MongoDB | [Databases addon](#databases-addon) |
+| **lamppost-db** | As many database instances as you like: PostgreSQL, SQLite, more MariaDB servers, Valkey (Redis), MySQL and MongoDB | [Databases addon](#databases-addon) |
 | **lamppost-node** | Vite (React, Vue, …) and other npm dev servers | [Apps addon](#apps-addon) |
 
 Without them LAMPPost is exactly the module list above.
@@ -277,17 +277,19 @@ of truth for it.
 | **PostgreSQL** | your distribution's server, `initdb` + `pg_ctl` as you | 5432 | Adminer |
 | **SQLite** | a file, no server | – | Adminer |
 | **MariaDB** | more servers from your distribution's MariaDB, next to LAMPPost's own on 3306 (which is not touched) | 3307 | phpMyAdmin |
+| **Valkey** (Redis) | your distribution's `valkey-server` (or `redis-server` where only that is installed), as you | 6379 | `valkey-cli` in a terminal |
 | **MySQL** | the official `mysql:8.4` image in rootless Podman | 3308 | Adminer |
 | **MongoDB** | the official `mongo:8` image in rootless Podman | 27017 | `mongosh` in a terminal |
 
 ```bash
 /opt/lamppost/lamppost db create shop --engine postgresql     # next free port from 5432
 /opt/lamppost/lamppost db create notes --engine sqlite
+/opt/lamppost/lamppost db create cache --engine valkey         # or --engine redis; from port 6379
 /opt/lamppost/lamppost db start shop                          # or: lamppost db start (all)
 /opt/lamppost/lamppost db list
 /opt/lamppost/lamppost db backup shop                         # into databases/shop/backups/
 /opt/lamppost/lamppost db restore shop                        # the newest backup (or name a file)
-/opt/lamppost/lamppost db shell shop                          # psql, mariadb, sqlite3, mysql or mongosh
+/opt/lamppost/lamppost db shell shop                          # psql, mariadb, sqlite3, valkey-cli, mysql or mongosh
 /opt/lamppost/lamppost db remove shop                         # stop, then move to databases/.trash/
 ```
 
@@ -296,10 +298,12 @@ of truth for it.
   not one of LAMPPost's own and that nothing listens on. `--port` picks one
   yourself.
 * **No passwords**, like LAMPPost's MariaDB: PostgreSQL's superuser `postgres`
-  and the `root` user of MariaDB and MySQL have none, and MongoDB runs without
-  authentication. All of it is reachable from `127.0.0.1` only.
+  and the `root` user of MariaDB and MySQL have none, and MongoDB and Valkey
+  run without authentication (Valkey with protected mode on). All of it is
+  reachable from `127.0.0.1` only.
 * **Backups** are complete dumps: `pg_dumpall`, `mariadb-dump`/`mysqldump
-  --all-databases`, SQLite's online `.backup`, `mongodump --archive`.
+  --all-databases`, SQLite's online `.backup`, `mongodump --archive`, a
+  Valkey snapshot (`valkey-cli --rdb`).
   **Restore a backup…** in an instance's menu (or `lamppost db restore`) puts
   one back. The current state is backed up first, so a restore can be undone
   by restoring that copy.

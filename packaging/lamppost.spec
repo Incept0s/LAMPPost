@@ -59,13 +59,14 @@ This package installs the program files. Run "lamppost-setup" once as your
 normal user to create your personal instance in /opt/lamppost.
 
 %package db
-Summary:        Database instances for LAMPPost: PostgreSQL, SQLite, MariaDB, MySQL, MongoDB
+Summary:        Database instances for LAMPPost: PostgreSQL, SQLite, MariaDB, Valkey, MySQL, MongoDB
 BuildArch:      noarch
 Requires:       lamppost >= %{version}
 Requires:       postgresql-server
 Requires:       postgresql
 Requires:       sqlite
 Recommends:     mariadb-server
+Recommends:     valkey
 # MySQL and MongoDB run in rootless Podman containers (no Fedora package)
 Recommends:     podman
 # Adminer (the Admin button for PostgreSQL) needs PHP's PostgreSQL support

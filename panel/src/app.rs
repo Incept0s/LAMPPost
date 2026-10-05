@@ -2067,7 +2067,7 @@ impl App {
             // the installed addons, in the same table style under their own caption
             let mut addon_rows: Vec<HelpRow> = Vec::new();
             if app.db.addon == crate::addons::Addon::Ready {
-                addon_rows.push(("Databases", "PostgreSQL, SQLite, MariaDB; MySQL, MongoDB in Podman", "from 3307"));
+                addon_rows.push(("Databases", "PostgreSQL, SQLite, MariaDB, Valkey; MySQL, MongoDB in Podman", "from 3307"));
             }
             if app.apps.addon == crate::addons::Addon::Ready {
                 addon_rows.push(("Apps", "Vite and npm dev servers, Node.js versions", "from 5173"));

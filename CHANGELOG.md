@@ -24,6 +24,11 @@ All notable changes to this project are documented here. The format follows
   7.4 and newer; Debian: packages.sury.org and Ubuntu: the ondrej/php PPA,
   5.6 and newer), added only when you ask, limited to PHP packages, and
   removed again with the last added version or by `uninstall.sh`.
+* **Valkey** (Redis-compatible) as a lamppost-db engine: `lamppost db create
+  cache --engine valkey` (or `--engine redis`) and in the New database
+  dialog. The distribution's `valkey-server` runs as your user on 127.0.0.1
+  with protected mode on, from port 6379; backup, restore, autostart and
+  trash work as for the other engines, Admin opens `valkey-cli`.
 * A CI job installs LAMPPost in Fedora 43, Debian 13 and Ubuntu 24.04
   containers, adds PHP versions, serves pages with them and removes them
   (`tests/container/php-versions.sh`).

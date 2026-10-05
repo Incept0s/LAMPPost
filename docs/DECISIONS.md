@@ -77,3 +77,17 @@ The one exception to "distribution packages only", approved by the user.
     and refuse to run outside a container; CI runs them per distribution.
 12. **Membership tests in scripts with `pipefail` never use `| grep -q`**
     (grep leaves early, the pipeline counts as failed) - see `phpv_in`.
+
+## Valkey engine (2026-10-05)
+
+1. **Engine key `valkey`**, `redis` accepted as an alias when creating.
+   The driver uses `valkey-server`/`valkey-cli`, or `redis-server`/
+   `redis-cli` where only those are installed (`VALKEY_SERVER`, `VALKEY_CLI`
+   in distro.sh).
+2. **No Podman fallback**: Fedora 43, Debian 13 and Ubuntu 24.04 all package
+   Valkey, so the "distribution packages" rule holds without one.
+3. **Native engines whose server rewrites its process title** must switch
+   that off (`set-proc-title no`): instances are recognised by their config
+   path in the command line, in lamppost-db and in the panel.
+4. **Restore = stop, replace `data/dump.rdb`, start** inside the driver;
+   backup is `valkey-cli --rdb` from the running server.

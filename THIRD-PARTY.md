@@ -48,6 +48,7 @@ manager, never shipped by LAMPPost:
 |---------|---------|---------|
 | PostgreSQL (lamppost-db) | `postgresql-server` | PostgreSQL License |
 | SQLite (lamppost-db) | `sqlite` | Public domain |
+| Valkey (lamppost-db) | `valkey` | BSD 3-Clause |
 | Podman (lamppost-db, for MySQL and MongoDB) | `podman` | Apache License 2.0 |
 | Node.js and npm (lamppost-node) | `nodejs`, `npm` | MIT; npm: Artistic License 2.0 |
 | Adminer (optional, for the Admin button) | `adminer` on Debian, or adminer.php from adminer.org | Apache License 2.0 or GPL-2.0 |
@@ -68,6 +69,8 @@ Foundation. MySQL is a trademark of Oracle Corporation. MariaDB is a trademark
 of MariaDB Corporation Ab. PostgreSQL and Postgres are registered trademarks
 of the PostgreSQL Community Association. MongoDB is a registered trademark of
 MongoDB, Inc. SQLite is a registered trademark of Hipp, Wyrick & Company, Inc.
+Valkey is a trademark of LF Projects, LLC. Redis is a registered trademark of
+Redis Ltd.; LAMPPost uses the name only to say what Valkey is compatible with.
 Node.js is a trademark of the OpenJS Foundation. npm is a trademark of npm,
 Inc. Docker is a trademark of Docker, Inc. React is a trademark of Meta
 Platforms, Inc. Vite, Vue, Svelte, Preact, Solid and Lit are named only to

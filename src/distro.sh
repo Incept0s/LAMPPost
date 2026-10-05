@@ -39,6 +39,10 @@ if [ -z "${PHPFPM_BIN:-}" ]; then
     unset _fpm _own
 fi
 
+# Valkey, or Redis where only that is installed (lamppost-db's valkey engine)
+VALKEY_SERVER=$(first_file /usr/bin/valkey-server /usr/sbin/valkey-server /usr/bin/redis-server /usr/sbin/redis-server || true)
+VALKEY_CLI=$(first_file /usr/bin/valkey-cli /usr/bin/redis-cli || true)
+
 # MariaDB
 MARIADBD_BIN=$(first_file /usr/bin/mariadbd /usr/sbin/mariadbd /usr/sbin/mysqld || true)
 MARIADB_INSTALL_DB=$(first_file /usr/bin/mariadb-install-db /usr/bin/mysql_install_db || true)
@@ -85,4 +89,4 @@ fi
 export LAMPPOST_FAMILY APACHE_BIN APACHE_MODDIR PHPFPM_BIN PHP_BIN MARIADBD_BIN \
        MARIADB_INSTALL_DB MARIADB_CLIENT PMA_DIR PMA_CONF TOMCAT_HOME TOMCAT_CONF \
        TOMCAT_WEBAPPS JAVA_BIN PYTHON_BIN WEB_GROUP PG_BINDIR \
-       SQLITE_BIN MARIADB_DUMP NODE_BIN NPM_BIN
+       SQLITE_BIN MARIADB_DUMP NODE_BIN NPM_BIN VALKEY_SERVER VALKEY_CLI

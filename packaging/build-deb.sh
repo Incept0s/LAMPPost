@@ -171,7 +171,7 @@ EOF
 }
 
 build_addon db "lamppost (>= $VERSION)" \
-    "postgresql, sqlite3, mariadb-server, podman, php-pgsql, php-sqlite3, adminer" \
+    "postgresql, sqlite3, mariadb-server, valkey-server, valkey-tools, podman, php-pgsql, php-sqlite3, adminer" \
     "Database instances for LAMPPost: PostgreSQL, SQLite, MariaDB, MySQL, MongoDB" \
     "Adds a Databases tab and \"lamppost db\" to LAMPPost: as many database" \
     "instances as you like, each in its own folder with its own port." \

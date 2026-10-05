@@ -38,7 +38,7 @@ function lamppost_instances(string $root): array {
 }
 
 $engines = ['postgresql' => 'PostgreSQL', 'sqlite' => 'SQLite', 'mariadb' => 'MariaDB',
-            'mysql' => 'MySQL', 'mongodb' => 'MongoDB'];
+            'valkey' => 'Valkey', 'mysql' => 'MySQL', 'mongodb' => 'MongoDB'];
 $databases = is_dir('/opt/lamppost/addons/db') ? lamppost_instances('/opt/lamppost/databases') : null;
 $apps = is_dir('/opt/lamppost/addons/node') ? lamppost_instances('/opt/lamppost/apps') : null;
 

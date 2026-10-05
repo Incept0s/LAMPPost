@@ -72,6 +72,14 @@ pub const ENGINES: &[Engine] = &[
         terminal_admin: false,
     },
     // container engines: their state comes from Podman (see spawn_container_watch)
+    Engine {
+        key: "valkey",
+        label: "Valkey",
+        pidfile: "run/valkey.pid",
+        cmdline: "conf/lamppost.conf",
+        log: "logs/valkey.log",
+        terminal_admin: true,
+    },
     Engine { key: "mysql", label: "MySQL", pidfile: "", cmdline: "", log: "logs/container.log", terminal_admin: false },
     Engine { key: "mongodb", label: "MongoDB", pidfile: "", cmdline: "", log: "logs/container.log", terminal_admin: true },
 ];
@@ -100,6 +108,7 @@ pub fn conn_string(engine: &str, name: &str, port: Option<u16>) -> String {
         "postgresql" => format!("postgresql://postgres@127.0.0.1:{port}/postgres"),
         "mariadb" | "mysql" => format!("mysql://root@127.0.0.1:{port}/"),
         "mongodb" => format!("mongodb://127.0.0.1:{port}/"),
+        "valkey" => format!("redis://127.0.0.1:{port}/0"),
         "sqlite" => root().join(name).join("data").join(format!("{name}.sqlite")).display().to_string(),
         _ => format!("127.0.0.1:{port}"),
     }

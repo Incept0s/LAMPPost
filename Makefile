@@ -6,17 +6,19 @@ NAME    := lamppost
 TARBALL := $(NAME)-$(VERSION).tar.gz
 TOPDIR  := $(CURDIR)/rpmbuild
 ADDON_SCRIPTS := $(wildcard addons/*/bin/* addons/*/engines/*.sh)
-TESTS := $(wildcard tests/*.sh)
+# tests/in-containers.sh is the runner for the others, not a test itself
+TESTS := $(filter-out tests/in-containers.sh,$(wildcard tests/*.sh))
 # run as root inside a throw-away container only (see their headers)
 CONTAINER_TESTS := $(wildcard tests/container/*.sh)
 
-.PHONY: help install uninstall lint test panel tarball rpm deb appimage dist clean
+.PHONY: help install uninstall lint test test-containers panel tarball rpm deb appimage dist clean
 
 help:
 	@echo "make install    - install LAMPPost from this source tree (./install.sh)"
 	@echo "make uninstall  - remove LAMPPost (keeps /opt/lamppost)"
 	@echo "make lint       - check the shell scripts and compile the Python"
 	@echo "make test       - functional tests in a throw-away folder (tests/*.sh)"
+	@echo "make test-containers - the same on Fedora, Debian and Ubuntu, like CI (needs podman)"
 	@echo "make panel      - build the control panel (cargo build --release)"
 	@echo "make rpm        - build an RPM into rpmbuild/RPMS/"
 	@echo "make deb        - build a .deb into dist/ (uses a Debian container when needed)"
@@ -31,11 +33,11 @@ uninstall:
 	./uninstall.sh
 
 lint:
-	bash -n install.sh uninstall.sh src/lamppost src/distro.sh src/addon-lib.sh src/php-versions.sh $(ADDON_SCRIPTS) $(TESTS) $(CONTAINER_TESTS)
+	bash -n install.sh uninstall.sh src/lamppost src/distro.sh src/addon-lib.sh src/php-versions.sh $(ADDON_SCRIPTS) $(TESTS) $(CONTAINER_TESTS) tests/in-containers.sh
 	cd panel && cargo build --release --quiet
 	python3 -m py_compile src/lamppost-ftpd src/mail-catcher src/lamppost-mail
 	@if command -v shellcheck >/dev/null; then \
-	    shellcheck -S warning -x install.sh uninstall.sh src/lamppost src/distro.sh src/addon-lib.sh src/php-versions.sh $(ADDON_SCRIPTS) $(TESTS) $(CONTAINER_TESTS); \
+	    shellcheck -S warning -x install.sh uninstall.sh src/lamppost src/distro.sh src/addon-lib.sh src/php-versions.sh $(ADDON_SCRIPTS) $(TESTS) $(CONTAINER_TESTS) tests/in-containers.sh; \
 	else echo "shellcheck not installed - skipped"; fi
 	@if command -v php >/dev/null; then \
 	    php -l htdocs/index.php > /dev/null && php -l htdocs/dashboard/index.php > /dev/null && \
@@ -47,6 +49,10 @@ lint:
 # this on Fedora, Debian and Ubuntu
 test:
 	@for t in $(TESTS); do echo "== $$t"; $$t || exit 1; done
+
+# add PHP=1 for tests/container/php-versions.sh too (slow: it installs LAMPPost)
+test-containers:
+	tests/in-containers.sh $(if $(PHP),--php)
 
 tarball:
 	@mkdir -p $(TOPDIR)/SOURCES

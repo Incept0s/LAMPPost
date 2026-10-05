@@ -42,11 +42,12 @@ jobs:
       - name: Install what the tests need
         run: |
           if command -v dnf >/dev/null; then
-            dnf -y install --setopt=install_weak_deps=False make findutils util-linux python3 python3-aiosmtpd php-cli curl
+            dnf -y install --setopt=install_weak_deps=False make findutils util-linux iproute procps-ng \
+              python3 python3-aiosmtpd php-cli curl valkey
           else
             apt-get update -qq
             DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-              make python3 python3-aiosmtpd php-cli curl ca-certificates
+              make iproute2 procps python3 python3-aiosmtpd php-cli curl ca-certificates valkey-server valkey-tools
           fi
       - uses: actions/checkout@v4
       - name: Functional tests
