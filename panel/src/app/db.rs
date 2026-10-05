@@ -696,7 +696,7 @@ impl App {
             RowAction::Backup(name) => self.db_run("backup", vec![name]),
             RowAction::Logs(name) => {
                 if let Some(file) = self.db.instances.iter().find(|i| i.name == name).and_then(Instance::log_file) {
-                    self.open_entry(&file);
+                    self.open_log_viewer(Some(&file));
                 }
             }
             RowAction::Folder(name) => {

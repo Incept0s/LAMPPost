@@ -14,6 +14,7 @@ mod apps;
 mod cli;
 mod databases;
 mod ini;
+mod logs;
 mod modules;
 mod packages;
 mod php;
@@ -51,6 +52,7 @@ Usage:
 
 Starting and stopping also works without the panel:
   lamppost start|stop|status [module...]
+  lamppost logs ...   the log files (list them, show the end of one, follow with -f)
   lamppost mail ...   read the caught mails (list, show, delete, clear)
   lamppost php ...    more PHP versions (list, add, remove, use, default)
   lamppost db ...     database instances (lamppost-db addon)

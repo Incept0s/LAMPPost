@@ -8,6 +8,7 @@
 #   lamppost status               show all modules
 #   lamppost missing [module...]  list distribution packages a module still needs
 #   lamppost install [module...]  install them (asks for the password once)
+#   lamppost logs [log] [-f]      the log files: list them, show the end of one, follow it
 #   lamppost mail ...             read the caught mails: list, show, attachment, delete, clear
 #   lamppost php ...              more PHP versions: list, add, remove, use, default
 #   lamppost db ...               database instances (lamppost-db addon)
@@ -466,6 +467,10 @@ case "$cmd" in
         phpv_cli "$@"; exit $? ;;
     __root-php)
         phpv_root "$@"; exit $? ;;
+    logs)
+        # the modules', databases' and apps' log files (the panel's viewer uses the same tool)
+        [ -x "${PYTHON_BIN:-}" ] || { echo "lamppost: 'logs' needs python3." >&2; exit 3; }
+        exec "$PYTHON_BIN" "$PREFIX/lamppost-logs" --prefix "$PREFIX" "$@" ;;
     mail)
         # the caught mails (the web dashboard's inbox uses the same tool)
         [ -x "${PYTHON_BIN:-}" ] || { echo "lamppost: 'mail' needs python3." >&2; exit 3; }
@@ -488,6 +493,6 @@ case "$cmd" in
         fi
         exec "$addon_cli" "$@" ;;
     *)
-        sed -n '3,21p' "$0" | sed 's/^# \{0,1\}//'
+        sed -n '3,22p' "$0" | sed 's/^# \{0,1\}//'
         exit 2 ;;
 esac

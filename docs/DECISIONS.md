@@ -91,3 +91,28 @@ The one exception to "distribution packages only", approved by the user.
    path in the command line, in lamppost-db and in the panel.
 4. **Restore = stop, replace `data/dump.rdb`, start** inside the driver;
    backup is `valkey-cli --rdb` from the running server.
+
+## Log viewer (2026-10-05)
+
+1. **One tool reads logs**: `lamppost-logs` (Python). `lamppost logs ...`
+   runs it, and the panel's viewer starts `lamppost logs <log> -f --levels`
+   and only displays its output. Tailing, rotation and truncation handling
+   and the level of a line exist once. (The panel reads PID files itself;
+   it does not read logs itself.)
+2. **`--levels` line format for programs**: `E|W|I`, a tab, the line; `!`,
+   a tab and a word for notes about the log (rotated, truncated, waiting,
+   created). No JSON: the panel has no JSON parser and does not need one.
+3. **Level of a line**: the level the line names itself (`[core:notice]`,
+   `[ERROR]`, `WARNING:`) decides; only without one, words are a guess.
+   Access log lines go by HTTP status (5xx error, 4xx warning).
+4. **Log ids**: a module's name is its main log (`apache`), other files
+   `apache-access`, `php` ...; `db:<instance>`, `app:<name>`. The list is
+   in `sources()` of lamppost-logs - add new log files there only.
+5. **Power**: the rule shared by the Python tools is `lib/lamppost_power.py`
+   (`saving(prefix)`); lamppost-mail and lamppost-logs both import it. The
+   panel keeps its own copy in `panel/src/power.rs` - two places, not three.
+6. **Pause and a minimised window stop the tool** (SIGSTOP/SIGCONT), so
+   nothing polls while nobody looks; it goes on where it was. The tool ends
+   with the dialog, and with the panel (PR_SET_PDEATHSIG).
+7. **A long-running helper per open dialog is fine; a program per poll is
+   not** - the same line the panel has always drawn.

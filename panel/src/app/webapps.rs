@@ -629,13 +629,9 @@ impl App {
                 }
             }
             RowAction::Logs(name) => {
-                let lamppost = crate::settings::path("lamppost").display().to_string();
-                if !cli::open_terminal_running(&[lamppost, "app".into(), "logs".into(), name.clone()]) {
-                    // no terminal: the log file in the editor instead
-                    if let Some(i) = find(self, &name) {
-                        let file = self.apps.apps[i].log_file();
-                        self.open_entry(&file);
-                    }
+                if let Some(i) = find(self, &name) {
+                    let file = self.apps.apps[i].log_file();
+                    self.open_log_viewer(Some(&file));
                 }
             }
             RowAction::Copy(name, url) => {

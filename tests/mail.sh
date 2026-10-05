@@ -42,8 +42,9 @@ free_port() {
     python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'
 }
 
-mkdir -p "$PREFIX"/{mail,mailoutput,mailtodisk,htdocs/dashboard}
+mkdir -p "$PREFIX"/{mail,mailoutput,mailtodisk,htdocs/dashboard,lib}
 cp "$ROOT/src/mail-catcher" "$ROOT/src/lamppost-mail" "$PREFIX/mail/"
+cp "$ROOT/src/lamppost_power.py" "$PREFIX/lib/"
 cp "$ROOT/htdocs/dashboard/"*.php "$PREFIX/htdocs/dashboard/"
 sed "s|@PREFIX@|$PREFIX|g" "$ROOT/src/mailtodisk" > "$PREFIX/mailtodisk/mailtodisk"
 chmod 755 "$PREFIX/mail/lamppost-mail" "$PREFIX/mailtodisk/mailtodisk"

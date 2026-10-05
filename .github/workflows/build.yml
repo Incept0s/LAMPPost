@@ -26,7 +26,7 @@ jobs:
           php -l htdocs/index.php && php -l htdocs/dashboard/index.php && php -l htdocs/dashboard/mail.php
           php -l addons/db/adminer/index.php && php -l templates/phpMyAdmin/config.inc.php
       - name: Python servers
-        run: python3 -m py_compile src/lamppost-ftpd src/mail-catcher src/lamppost-mail
+        run: python3 -m py_compile src/lamppost-ftpd src/mail-catcher src/lamppost-mail src/lamppost-logs src/lamppost_power.py
       - name: Control panel
         run: cd panel && cargo build --release && cargo clippy --release -- -D warnings && cargo test --release
 

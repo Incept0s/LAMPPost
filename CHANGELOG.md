@@ -24,6 +24,17 @@ All notable changes to this project are documented here. The format follows
   7.4 and newer; Debian: packages.sury.org and Ubuntu: the ondrej/php PPA,
   5.6 and newer), added only when you ask, limited to PHP packages, and
   removed again with the last added version or by `uninstall.sh`.
+* **Log viewer** in the control panel: the Logs menus of the modules,
+  database instances and apps open one dialog that follows the chosen log
+  live, with a text filter, All / Warnings / Errors, Pause, Clear (the view,
+  not the file) and "Open in editor". It reads a file from its end, keeps
+  the last 5000 lines and survives log rotation and truncation. It looks for
+  new lines once a second - every three seconds when Config › Power is saving
+  power, and not at all while paused or while the window is minimised.
+* `lamppost logs [log] [-n N] [-f] [--level error|warn] [--grep text]`: the
+  same in a terminal; `lamppost logs` lists the logs (`apache`, `php`,
+  `db:<name>`, `app:<name>` ...). The viewer runs this tool, so both read
+  logs with the same code.
 * **Valkey** (Redis-compatible) as a lamppost-db engine: `lamppost db create
   cache --engine valkey` (or `--engine redis`) and in the New database
   dialog. The distribution's `valkey-server` runs as your user on 127.0.0.1
@@ -37,6 +48,8 @@ All notable changes to this project are documented here. The format follows
   are sent, read and deleted through the tool and the page, and it is stopped.
 
 ### Changed
+* Logs no longer opens the file in your editor first; the viewer's "Open in
+  editor" does. An app's Logs no longer opens a terminal.
 * On Debian and Ubuntu, "the distribution's PHP" is the version the
   distribution's `php-fpm` package names, no longer the highest one installed.
 * `install.sh` and `uninstall.sh` no longer stop where `/etc/sysctl.d` is

@@ -1,5 +1,6 @@
 //! The control panel window: module list, log, dialogs and the tray.
 mod db;
+mod logview;
 mod php;
 mod webapps;
 
@@ -39,6 +40,10 @@ pub enum Msg {
     StateChanged,
     /// a "lamppost php ..." run finished: its arguments, exit code, output
     Php { args: Vec<String>, code: i32, output: String },
+    /// "lamppost logs --list --ini" for the log viewer
+    LogList { code: i32, output: String },
+    /// lines from the tool that follows the log shown in the viewer
+    LogLines { generation: u64, lines: Vec<(crate::logs::Level, String)> },
 }
 
 struct LogLine {
@@ -67,6 +72,7 @@ enum Dialog {
     NodeVersions,
     AppNode,
     PhpVersions,
+    Logs,
 }
 
 /// What the window shows above the log. The tabs only appear when an addon
@@ -129,6 +135,7 @@ pub struct App {
     db: db::DbState,
     apps: webapps::AppsState,
     php: php::PhpState,
+    logview: logview::LogView,
     /// an update replaced this program: offer a restart
     updated: bool,
 }
@@ -191,6 +198,7 @@ impl App {
             db: db::DbState::new(),
             apps: webapps::AppsState::new(),
             php: php::PhpState::default(),
+            logview: logview::LogView::new(),
             updated: false,
         };
         app.startup_log();
@@ -453,6 +461,8 @@ impl App {
                 Msg::Apps { args, code, output } => self.apps_finished(args, code, output),
                 Msg::StateChanged => self.next_refresh = Instant::now(),
                 Msg::Php { args, code, output } => self.php_finished(args, code, output),
+                Msg::LogList { code, output } => self.log_list(code, output),
+                Msg::LogLines { generation, lines } => self.log_lines(generation, lines),
             }
         }
     }
@@ -1132,6 +1142,7 @@ impl App {
         let mut admin: Option<usize> = None;
         let mut open: Option<std::path::PathBuf> = None;
         let mut php_versions = false;
+        let mut view_log: Option<std::path::PathBuf> = None;
 
         for index in 0..self.modules.len() {
             if index > 0 {
@@ -1238,7 +1249,7 @@ impl App {
                         ui.set_min_width(240.0);
                         for (label, target) in &logs {
                             if ui.button(label).clicked() {
-                                open = Some(target.clone());
+                                view_log = Some(target.clone());
                                 ui.close();
                             }
                         }
@@ -1252,6 +1263,9 @@ impl App {
         }
         if php_versions {
             self.open_php_versions();
+        }
+        if let Some(file) = view_log {
+            self.open_log_viewer(Some(&file));
         }
         if let Some(index) = admin {
             // a dashboard page needs Apache; without it the folder opens
@@ -1395,6 +1409,10 @@ fn system_services() -> Vec<(String, String, String, String)> {
 // ---------------------------------------------------------------- the dialogs
 impl App {
     fn dialogs(&mut self, ctx: &egui::Context) {
+        // the viewer's tool only runs while the viewer is open
+        if self.dialog != Dialog::Logs {
+            self.logview.stop();
+        }
         match self.dialog {
             Dialog::None => {}
             Dialog::Config => self.config_dialog(ctx),
@@ -1413,6 +1431,7 @@ impl App {
             Dialog::NodeVersions => self.node_versions_dialog(ctx),
             Dialog::AppNode => self.app_node_dialog(ctx),
             Dialog::PhpVersions => self.php_versions_dialog(ctx),
+            Dialog::Logs => self.log_dialog(ctx),
         }
     }
 
@@ -2108,7 +2127,12 @@ impl App {
             section(ui, &p, "COMMAND LINE");
             ui.add_space(8.0);
             let lamppost = settings::path("lamppost").display().to_string();
-            let mut lines = vec![format!("{lamppost} start|stop|restart|status|missing|install")];
+            let mut lines = vec![
+                format!("{lamppost} start|stop|restart|status|missing|install"),
+                format!("{lamppost} logs [log] [-f] [--level error|warn] [--grep text]"),
+                format!("{lamppost} mail list|show|attachment|delete|clear"),
+                format!("{lamppost} php list|add|remove|use|default"),
+            ];
             if app.db.addon == crate::addons::Addon::Ready {
                 lines.push(format!("{lamppost} db list|create|start|stop|backup|restore|remove|shell"));
             }

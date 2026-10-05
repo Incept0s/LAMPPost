@@ -352,6 +352,10 @@ for key in "$SRC"/src/php-keys/*; do put "$key" "$PREFIX/php/keys/$(basename "$k
 put "$SRC/src/lamppost-ftpd" "$PREFIX/ftp/lamppost-ftpd" 755
 put "$SRC/src/mail-catcher" "$PREFIX/mail/mail-catcher" 755
 put "$SRC/src/lamppost-mail" "$PREFIX/mail/lamppost-mail" 755
+# shared by LAMPPost's Python tools: Config > Power for everything that polls
+mkdir -p "$PREFIX/lib"
+put "$SRC/src/lamppost_power.py" "$PREFIX/lib/lamppost_power.py" 644
+put "$SRC/src/lamppost-logs" "$PREFIX/lamppost-logs" 755
 # caught mail is private: 2.0 saved it readable for every user of this computer
 chmod 700 "$PREFIX/mailoutput"
 find "$PREFIX/mailoutput" -maxdepth 1 -type f -name 'mail-*.eml' -exec chmod 600 {} +

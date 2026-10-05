@@ -132,7 +132,9 @@ Apache and MariaDB, and open <http://localhost/>.
 
 * **Admin** opens the module (the dashboard, phpMyAdmin, the mail inbox).
 * **Config** opens its configuration file in your editor.
-* **Logs** opens its log file.
+* **Logs** opens the log viewer on that log: it follows the file live, with
+  a text filter, a filter for warnings and errors, Pause, and "Open in
+  editor". Every module, database instance and app is in its list.
 * **Updates** shows the installed versions and installs newer ones.
 * **Netstat** lists every listening port, shows whether it is reachable from
   the network, and flags programs that block a port LAMPPost needs.
@@ -157,6 +159,9 @@ when saving files.
 /opt/lamppost/lamppost status
 /opt/lamppost/lamppost missing tomcat     # packages a module still needs
 /opt/lamppost/lamppost install tomcat     # install them (asks for the password once)
+/opt/lamppost/lamppost logs               # which logs there are
+/opt/lamppost/lamppost logs apache -f     # the end of one, and what is added (Ctrl+C ends it)
+/opt/lamppost/lamppost logs php --level error -n 200   # also: --level warn, --grep <text>, db:<name>, app:<name>
 /opt/lamppost/lamppost mail list          # the caught mails; also: show, attachment, delete, clear
 ```
 

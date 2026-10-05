@@ -35,7 +35,7 @@ uninstall:
 lint:
 	bash -n install.sh uninstall.sh src/lamppost src/distro.sh src/addon-lib.sh src/php-versions.sh $(ADDON_SCRIPTS) $(TESTS) $(CONTAINER_TESTS) tests/in-containers.sh
 	cd panel && cargo build --release --quiet
-	python3 -m py_compile src/lamppost-ftpd src/mail-catcher src/lamppost-mail
+	python3 -m py_compile src/lamppost-ftpd src/mail-catcher src/lamppost-mail src/lamppost-logs src/lamppost_power.py
 	@if command -v shellcheck >/dev/null; then \
 	    shellcheck -S warning -x install.sh uninstall.sh src/lamppost src/distro.sh src/addon-lib.sh src/php-versions.sh $(ADDON_SCRIPTS) $(TESTS) $(CONTAINER_TESTS) tests/in-containers.sh; \
 	else echo "shellcheck not installed - skipped"; fi

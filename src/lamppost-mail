@@ -281,49 +281,16 @@ def html_to_text(document):
 
 
 # ---------------------------------------------------------------------- power
-def on_battery():
-    """The same rule as the control panel (panel/src/power.rs): a battery of
-    this computer discharges and no charger is online."""
-    forced = os.environ.get("LAMPPOST_POWER")
-    if forced in ("battery", "ac"):
-        return forced == "battery"
-    root = "/sys/class/power_supply"
-
-    def read(supply, name):
-        try:
-            with open(os.path.join(root, supply, name), encoding="ascii", errors="replace") as fh:
-                return fh.read().strip()
-        except OSError:
-            return ""
-
-    try:
-        supplies = os.listdir(root)
-    except OSError:
-        return False
-    discharging = charger = False
-    for supply in supplies:
-        if read(supply, "scope") == "Device":
-            continue  # a mouse's or headset's battery
-        if read(supply, "type") == "Battery":
-            discharging = discharging or read(supply, "status") == "Discharging"
-        else:
-            charger = charger or read(supply, "online") == "1"
-    return discharging and not charger
-
-
 def poll_seconds(prefix):
-    """How often an inbox page should ask for new mail: Config > Power."""
-    import configparser
-
-    mode = "battery"
-    settings = configparser.ConfigParser(interpolation=None)
+    """How often an inbox page should ask for new mail: Config > Power, by
+    the rule all of LAMPPost's Python tools share (<prefix>/lib)."""
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, os.path.join(prefix, "lib"))
     try:
-        settings.read(os.path.join(prefix, "lamppost-control.ini"), encoding="utf-8")
-        mode = settings.get("Common", "savepower", fallback="battery")
-    except (configparser.Error, OSError, UnicodeDecodeError):
-        pass
-    saving = mode == "always" or (mode != "never" and on_battery())
-    return POLL_SECONDS_SAVING if saving else POLL_SECONDS
+        from lamppost_power import saving
+    except ImportError:
+        return POLL_SECONDS
+    return POLL_SECONDS_SAVING if saving(prefix) else POLL_SECONDS
 
 
 # ------------------------------------------------------------------- commands
