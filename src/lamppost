@@ -16,7 +16,8 @@
 #
 # Modules: apache mariadb ftp mail tomcat all
 # Everything runs as your user - no password needed. Ports below 1024 are
-# unlocked by /etc/sysctl.d/50-lamppost.conf (created by install.sh).
+# unlocked by /etc/sysctl.d/50-lamppost.conf (created by install.sh); macOS
+# allows them for every program.
 #
 # Exit codes: 0 ok, 1 failed, 2 usage, 3 a module is not installed.
 #
@@ -25,7 +26,7 @@ set -uo pipefail
 PREFIX=/opt/lamppost
 ALL_MODULES=(apache mariadb ftp mail tomcat)
 
-# where this distribution keeps Apache, PHP, MariaDB and Tomcat
+# where this system keeps Apache, PHP, MariaDB and Tomcat
 # shellcheck source=distro.sh
 . "$PREFIX/distro.sh"
 
@@ -37,8 +38,7 @@ read_pid() { [ -f "$1" ] && head -n1 "$1" | tr -dc '0-9'; }
 
 pid_is() {
     [[ "${1:-}" =~ ^[0-9]+$ ]] || return 1
-    [ -r "/proc/$1/cmdline" ] || return 1
-    tr '\0' ' ' < "/proc/$1/cmdline" | grep -qF -- "$2"
+    proc_cmdline "$1" | grep -qF -- "$2"
 }
 
 # A PID file alone can lie (stale file, recycled PID), so the process must
@@ -56,29 +56,35 @@ module_pid() {
     esac && echo "$pid"
 }
 
-# The distribution packages a module needs.
+# The distribution packages a module needs. On macOS these are Homebrew
+# formulae. The FTP server and the mail catcher need none: they are
+# LAMPPost's own programs (tools/ in the source tree).
 module_packages() {
-    if [ "$LAMPPOST_FAMILY" = deb ]; then
+    if [ "$LAMPPOST_FAMILY" = brew ]; then
+        case "$1" in
+            apache)  echo "httpd php phpmyadmin" ;;
+            mariadb) echo "mariadb" ;;
+            tomcat)  echo "tomcat" ;;
+        esac
+    elif [ "$LAMPPOST_FAMILY" = deb ]; then
         case "$1" in
             apache)  echo "apache2 php-fpm php-cli php-mysql php-gd php-mbstring php-intl php-xml php-zip phpmyadmin" ;;
             mariadb) echo "mariadb-server mariadb-client" ;;
-            ftp)     echo "python3-pyftpdlib" ;;
-            mail)    echo "python3-aiosmtpd" ;;
             tomcat)  echo "tomcat10 tomcat10-admin" ;;
         esac
     else
         case "$1" in
             apache)  echo "httpd mod_ssl php-fpm php-cli php-mysqlnd php-gd php-mbstring php-intl php-xml php-pecl-zip php-sodium phpMyAdmin" ;;
             mariadb) echo "mariadb-server mariadb" ;;
-            ftp)     echo "python3-pyftpdlib" ;;
-            mail)    echo "python3-aiosmtpd" ;;
             tomcat)  echo "tomcat tomcat-webapps tomcat-admin-webapps" ;;
         esac
     fi
 }
 
 package_installed() {
-    if [ "$LAMPPOST_FAMILY" = deb ]; then
+    if [ "$LAMPPOST_FAMILY" = brew ]; then
+        brew_has "$1"
+    elif [ "$LAMPPOST_FAMILY" = deb ]; then
         dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q "ok installed"
     else
         rpm -q "$1" >/dev/null 2>&1
@@ -99,8 +105,8 @@ module_available() {
         apache)  [ -x "${APACHE_BIN:-}" ] && [ -x "${PHPFPM_BIN:-}" ] &&
                  [ -f "$PREFIX/apache/conf/httpd.conf" ] ;;
         mariadb) [ -x "${MARIADBD_BIN:-}" ] && [ -d "$PREFIX/mariadb/data/mysql" ] ;;
-        ftp)     [ -x "${PYTHON_BIN:-}" ] && "$PYTHON_BIN" -c "import pyftpdlib" 2>/dev/null ;;
-        mail)    [ -x "${PYTHON_BIN:-}" ] && "$PYTHON_BIN" -c "import aiosmtpd" 2>/dev/null ;;
+        ftp)     [ -x "$PREFIX/ftp/lamppost-ftpd" ] ;;
+        mail)    [ -x "$PREFIX/mail/mail-catcher" ] ;;
         tomcat)  [ -x "${JAVA_BIN:-}" ] && [ -f "${TOMCAT_HOME:-/nonexistent}/bin/bootstrap.jar" ] &&
                  [ -f "$PREFIX/tomcat/conf/server.xml" ] ;;
     esac
@@ -139,15 +145,17 @@ stop_pid() {  # <module> <signal> <seconds>
 }
 
 check_ports() {  # <module>: ports free and allowed for normal users?
-    local port start
-    start=$(cat /proc/sys/net/ipv4/ip_unprivileged_port_start 2>/dev/null || echo 1024)
+    local port start=0
+    # macOS lets every program use ports below 1024
+    [ "$LAMPPOST_OS" = macos ] ||
+        start=$(cat /proc/sys/net/ipv4/ip_unprivileged_port_start 2>/dev/null || echo 1024)
     for port in $(module_ports "$1"); do
         if [ "$port" -lt "$start" ]; then
             echo "  Port $port is not allowed for normal users (limit: $start)." >&2
             echo "  Run install.sh again - it sets up /etc/sysctl.d/50-lamppost.conf." >&2
             return 1
         fi
-        if ss -Htln "sport = :$port" | grep -q .; then
+        if port_listening "$port"; then
             echo "  Port $port is already in use (XAMPP or another program?)" >&2
             return 1
         fi
@@ -188,7 +196,7 @@ apache_stop() {
     fpm_pid=$(read_pid "$PREFIX/tmp/php-fpm.pid")
     if pid_is "$fpm_pid" php-fpm; then
         kill -QUIT "$fpm_pid"
-        for _ in $(seq 1 25); do [ -d "/proc/$fpm_pid" ] || break; sleep 0.2; done
+        for _ in $(seq 1 25); do pid_alive "$fpm_pid" || break; sleep 0.2; done
     fi
     rm -f "$PREFIX/tmp/php-fpm.pid" "$PREFIX/tmp/php-fpm.sock"
     phpv_stop_all
@@ -197,7 +205,7 @@ apache_stop() {
 # --- MariaDB --------------------------------------------------------
 mariadb_start() {
     rm -f "$PREFIX/tmp/mysql.sock"
-    setsid "$MARIADBD_BIN" --defaults-file="$PREFIX/mariadb/my.cnf" \
+    "${DETACH[@]}" "$MARIADBD_BIN" --defaults-file="$PREFIX/mariadb/my.cnf" \
         </dev/null >/dev/null 2>&1 &
     wait_for mariadb running 20
 }
@@ -207,7 +215,7 @@ mariadb_stop() { stop_pid mariadb TERM 30; }   # clean shutdown on SIGTERM
 # --- FTP server --------------------------------------------------------
 ftp_start() {
     mkdir -p "$PREFIX/ftp/logs"
-    setsid "$PYTHON_BIN" "$PREFIX/ftp/lamppost-ftpd" --prefix "$PREFIX" \
+    "${DETACH[@]}" "$PREFIX/ftp/lamppost-ftpd" --prefix "$PREFIX" \
         </dev/null >>"$PREFIX/ftp/logs/ftpd.out" 2>&1 &
     wait_for ftp running 10
 }
@@ -216,7 +224,7 @@ ftp_stop() { stop_pid ftp TERM 10; }
 
 # --- Mail catcher -------------------------------------------------
 mail_start() {
-    "$PYTHON_BIN" "$PREFIX/mail/mail-catcher" --prefix "$PREFIX" || return 1
+    "$PREFIX/mail/mail-catcher" --prefix "$PREFIX" || return 1
     wait_for mail running 10
 }
 
@@ -228,7 +236,7 @@ tomcat_start() {
     mkdir -p "$base/logs" "$base/temp" "$base/work"
     (
         cd "$base" || exit 1
-        setsid "$JAVA_BIN" \
+        "${DETACH[@]}" "$JAVA_BIN" \
             -Djava.util.logging.config.file="$base/conf/logging.properties" \
             -Djava.util.logging.manager=org.apache.juli.ClassLoaderLogManager \
             -Djdk.tls.ephemeralDHKeySize=2048 \
@@ -252,7 +260,7 @@ tomcat_start() {
     local pid
     pid=$(read_pid "$base/temp/tomcat.pid")
     for _ in $(seq 1 150); do   # 30 s
-        ss -Htln "sport = :8080" | grep -q . && return 0
+        port_listening 8080 && return 0
         kill -0 "$pid" 2>/dev/null || {
             echo "  Tomcat exited during startup - see $base/logs/catalina.out" >&2
             rm -f "$base/temp/tomcat.pid"
@@ -300,15 +308,57 @@ prepare_module() {  # what a freshly installed module needs in /opt/lamppost
             if [ ! -d "$PREFIX/mariadb/data/mysql" ] && [ -x "${MARIADB_INSTALL_DB:-}" ]; then
                 echo "Initialising the database"
                 "$MARIADB_INSTALL_DB" --defaults-file="$PREFIX/mariadb/my.cnf" \
+                    ${MARIADB_BASEDIR:+--basedir="$MARIADB_BASEDIR"} \
                     --auth-root-authentication-method=normal --skip-test-db \
                     > "$PREFIX/mariadb/install-db.log" 2>&1
             fi ;;
+        tomcat)
+            # Homebrew's Tomcat files are readable for you; on Linux the
+            # root step has copied them already
+            [ "$LAMPPOST_FAMILY" != brew ] || tomcat_setup ;;
     esac
+}
+
+tomcat_setup() {  # LAMPPost's Tomcat base from the installed Tomcat's files
+    [ -n "${TOMCAT_CONF:-}" ] || return 0
+    mkdir -p "$PREFIX/tomcat/conf" "$PREFIX/tomcat/webapps"
+    local f app
+    for f in server.xml web.xml context.xml catalina.properties catalina.policy \
+             logging.properties jaspic-providers.xml; do
+        [ -e "$PREFIX/tomcat/conf/$f" ] || cp "$TOMCAT_CONF/$f" "$PREFIX/tomcat/conf/$f" 2>/dev/null
+    done
+    [ -f "$PREFIX/tomcat/conf/server.xml" ] && tomcat_localhost_only "$PREFIX/tomcat/conf/server.xml"
+    for app in ROOT manager host-manager; do
+        [ -e "$PREFIX/tomcat/webapps/$app" ] || \
+            cp -R "${TOMCAT_WEBAPPS:-/var/lib/tomcat/webapps}/$app" "$PREFIX/tomcat/webapps/$app" 2>/dev/null
+    done
+    return 0
+}
+
+# macOS: Homebrew installs as you - no password at all.
+brew_install() {  # <formula...>
+    [ $# -gt 0 ] || return 0
+    [ -x "${BREW_BIN:-}" ] || { echo "lamppost: Homebrew is not installed (see https://brew.sh)" >&2; return 1; }
+    "$BREW_BIN" install "$@" || return 1
+    # shellcheck source=distro.sh
+    . "$PREFIX/distro.sh"   # the new programs are there now
 }
 
 install_modules() {
     local missing rc m need_root=0
     missing=$(missing_packages "$@")
+    if [ "$LAMPPOST_FAMILY" = brew ]; then
+        if [ -z "$missing" ]; then
+            echo "All required packages are installed"
+        else
+            echo "Installing: $(printf '%s ' $missing)"
+            # shellcheck disable=SC2086  # one name per word
+            brew_install $missing || { echo "Installation did not complete" >&2; return 1; }
+        fi
+        for m in "$@"; do prepare_module "$m"; done
+        echo "Ready"
+        return 0
+    fi
     [ -n "$missing" ] && need_root=1
     # Tomcat's configuration can only be copied as root (root-only on Debian)
     for m in "$@"; do
@@ -351,20 +401,7 @@ root_install() {  # runs through pkexec: <owner> <module...>
     for m in "$@"; do
         # Tomcat's configuration is root-only on some distributions
         if [ "$m" = tomcat ] && [ -n "${TOMCAT_CONF:-}" ]; then
-            mkdir -p "$PREFIX/tomcat/conf" "$PREFIX/tomcat/webapps"
-            local f app
-            for f in server.xml web.xml context.xml catalina.properties catalina.policy \
-                     logging.properties jaspic-providers.xml; do
-                [ -e "$PREFIX/tomcat/conf/$f" ] || cp "$TOMCAT_CONF/$f" "$PREFIX/tomcat/conf/$f" 2>/dev/null
-            done
-            if [ -f "$PREFIX/tomcat/conf/server.xml" ] && ! grep -q 'address="127.0.0.1"' "$PREFIX/tomcat/conf/server.xml"; then
-                sed -i -E '0,/<Connector port="8080"/s//<Connector port="8080" address="127.0.0.1"/' \
-                    "$PREFIX/tomcat/conf/server.xml"
-            fi
-            for app in ROOT manager host-manager; do
-                [ -e "$PREFIX/tomcat/webapps/$app" ] || \
-                    cp -r "${TOMCAT_WEBAPPS:-/var/lib/tomcat/webapps}/$app" "$PREFIX/tomcat/webapps/$app" 2>/dev/null
-            done
+            tomcat_setup
             chown -R "$owner:" "$PREFIX/tomcat"
         fi
     done
@@ -394,7 +431,11 @@ start_modules() {
         fi
         echo "Starting $(display_name "$m")..."
         if ! module_available "$m"; then
-            echo "  $(display_name "$m"): not installed (run: lamppost install $m)" >&2
+            case "$m" in
+                # LAMPPost's own programs: they come with LAMPPost, not from packages
+                ftp|mail) echo "  $(display_name "$m"): its program is missing - install LAMPPost again (a package, or ./install.sh with Rust's cargo)" >&2 ;;
+                *) echo "  $(display_name "$m"): not installed (run: lamppost install $m)" >&2 ;;
+            esac
             rc=3
             continue
         fi
@@ -469,12 +510,12 @@ case "$cmd" in
         phpv_root "$@"; exit $? ;;
     logs)
         # the modules', databases' and apps' log files (the panel's viewer uses the same tool)
-        [ -x "${PYTHON_BIN:-}" ] || { echo "lamppost: 'logs' needs python3." >&2; exit 3; }
-        exec "$PYTHON_BIN" "$PREFIX/lamppost-logs" --prefix "$PREFIX" "$@" ;;
+        [ -x "$PREFIX/lamppost-logs" ] || { echo "lamppost: $PREFIX/lamppost-logs is missing - install LAMPPost again." >&2; exit 3; }
+        exec "$PREFIX/lamppost-logs" --prefix "$PREFIX" "$@" ;;
     mail)
         # the caught mails (the web dashboard's inbox uses the same tool)
-        [ -x "${PYTHON_BIN:-}" ] || { echo "lamppost: 'mail' needs python3." >&2; exit 3; }
-        exec "$PYTHON_BIN" "$PREFIX/mail/lamppost-mail" --prefix "$PREFIX" "$@" ;;
+        [ -x "$PREFIX/mail/lamppost-mail" ] || { echo "lamppost: $PREFIX/mail/lamppost-mail is missing - install LAMPPost again." >&2; exit 3; }
+        exec "$PREFIX/mail/lamppost-mail" --prefix "$PREFIX" "$@" ;;
     db|app)
         # the optional addons bring their own command line tools
         addon=db

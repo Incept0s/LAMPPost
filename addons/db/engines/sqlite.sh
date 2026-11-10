@@ -12,10 +12,14 @@ ENGINE_KIND="file"
 ENGINE_BASE_PORT=""
 ENGINE_ADMIN="adminer"
 ENGINE_PHP_EXT="sqlite3"
-if [ "$LAMPPOST_FAMILY" = deb ]; then ENGINE_PHP_PACKAGE="php-sqlite3"; else ENGINE_PHP_PACKAGE="php-pdo"; fi
+case "$LAMPPOST_FAMILY" in
+    brew) ENGINE_PHP_PACKAGE="php" ;;   # built into Homebrew's php
+    deb)  ENGINE_PHP_PACKAGE="php-sqlite3" ;;
+    *)    ENGINE_PHP_PACKAGE="php-pdo" ;;
+esac
 
 engine_packages() {
-    if [ "$LAMPPOST_FAMILY" = deb ]; then echo "sqlite3"; else echo "sqlite"; fi
+    if [ "$LAMPPOST_FAMILY" = deb ]; then echo "sqlite3"; else echo "sqlite"; fi  # (Homebrew: sqlite)
 }
 
 engine_available() { [ -n "${SQLITE_BIN:-}" ] && [ -x "$SQLITE_BIN" ]; }

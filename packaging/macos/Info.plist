@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- LAMPPost's app bundle on macOS (~/Applications/LAMPPost.app, written by install.sh) -->
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>LAMPPost</string>
+    <key>CFBundleDisplayName</key>
+    <string>LAMPPost Control Panel</string>
+    <key>CFBundleIdentifier</key>
+    <string>org.lamppost.control</string>
+    <key>CFBundleExecutable</key>
+    <string>lamppost-control</string>
+    <key>CFBundleIconFile</key>
+    <string>lamppost</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>@VERSION@</string>
+    <key>CFBundleVersion</key>
+    <string>@VERSION@</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.developer-tools</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>13.0</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSSupportsAutomaticGraphicsSwitching</key>
+    <true/>
+</dict>
+</plist>

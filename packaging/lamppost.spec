@@ -11,7 +11,8 @@ License:        MIT
 URL:            https://github.com/Incept0s/lamppost
 Source0:        %{name}-%{version}.tar.gz
 
-# the control panel is a Rust program, so the package is architecture specific
+# the control panel, the FTP server and the mail catcher are Rust programs,
+# so the package is architecture specific
 BuildRequires:  cargo
 BuildRequires:  rust
 BuildRequires:  make
@@ -32,8 +33,6 @@ Requires:       php-sodium
 Requires:       mariadb-server
 Requires:       mariadb
 Requires:       phpMyAdmin
-Requires:       python3-pyftpdlib
-Requires:       python3-aiosmtpd
 Requires:       tomcat
 Requires:       tomcat-webapps
 Requires:       tomcat-admin-webapps
@@ -50,10 +49,12 @@ LAMPPost gives you an XAMPP-style workflow on Fedora: one window with Start and
 Stop buttons for Apache, MariaDB, an FTP server, a mail catcher and Tomcat,
 plus an htdocs folder for your PHP files and the familiar XAMPP folder layout.
 
-Unlike XAMPP it ships no servers of its own. It starts Fedora's packages with
-its own configuration in /opt/lamppost, so your local server is always the
-up-to-date, security-patched software from your distribution. Every module
-runs as your own user, so starting and stopping never needs a password.
+Unlike XAMPP it ships no Apache, PHP, MariaDB or Tomcat of its own. It starts
+Fedora's packages with its own configuration in /opt/lamppost, so your local
+server is always the up-to-date, security-patched software from your
+distribution. Only the small FTP server and the mail catcher are LAMPPost's
+own (Rust programs, listening on this computer only). Every module runs as
+your own user, so starting and stopping never needs a password.
 
 This package installs the program files. Run "lamppost-setup" once as your
 normal user to create your personal instance in /opt/lamppost.
@@ -103,7 +104,11 @@ Fedora's side-by-side packages or from nodejs.org.
 cd panel
 cargo build --release
 cd ..
-# licence notices of the crates compiled into the panel
+# the FTP server, the mail catcher and the mail and log readers
+cd tools
+cargo build --release
+cd ..
+# licence notices of the crates compiled into these programs
 python3 packaging/third-party-licenses.py THIRD-PARTY-LICENSES.txt
 
 %install
@@ -112,6 +117,9 @@ cp -a src templates htdocs assets install.sh uninstall.sh README.md LICENSE THIR
       %{buildroot}%{_datadir}/%{appname}/
 install -Dpm0755 panel/target/release/lamppost-control \
       %{buildroot}%{_datadir}/%{appname}/panel/lamppost-control
+for tool in lamppost-ftpd mail-catcher lamppost-mail lamppost-logs; do
+    install -Dpm0755 tools/target/release/$tool %{buildroot}%{_datadir}/%{appname}/tools/$tool
+done
 install -Dpm0755 packaging/lamppost-setup %{buildroot}%{_bindir}/lamppost-setup
 install -Dpm0644 packaging/50-lamppost.conf %{buildroot}%{_sysconfdir}/sysctl.d/50-lamppost.conf
 install -Dpm0644 assets/lamppost.svg \

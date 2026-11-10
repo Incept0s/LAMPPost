@@ -624,7 +624,7 @@ impl App {
                     let url = self.apps.apps[i].url();
                     self.log(&name, format!("Opening {url}"));
                     if !cli::open_url(&url) {
-                        self.error(&name, "Could not open it - is xdg-open installed?");
+                        self.error(&name, format!("Could not open it - is {} installed?", crate::cli::OPENER));
                     }
                 }
             }

@@ -81,8 +81,17 @@ impl App {
             let (p, look) = (app.palette, app.look);
             let info = app.php.info.clone();
             heading(ui, &p, "PHP versions");
+            // Homebrew's own php@<version> formulae: no extra source, no password
+            let brew = cfg!(target_os = "macos");
+            let password = if brew { "" } else { " - asks for your password" };
             let intro = if info.source.is_empty() {
-                "More PHP versions are available on Fedora, Debian and Ubuntu only.".to_string()
+                "More PHP versions are available on Fedora, Debian, Ubuntu and macOS only.".to_string()
+            } else if brew {
+                format!(
+                    "Homebrew's PHP {} is always there and runs LAMPPost's own pages. More versions come \
+                     from {}; they install next to it and never replace it.",
+                    info.distribution, info.source
+                )
             } else {
                 format!(
                     "Your distribution's PHP {} is always there and runs LAMPPost's own pages. More versions come \
@@ -139,7 +148,7 @@ impl App {
                         };
                         if ui
                             .add_enabled(!busy && !used, egui::Button::new("Remove").min_size(Vec2::new(80.0, 28.0)))
-                            .on_hover_text("Removes its packages - asks for your password")
+                            .on_hover_text(format!("Removes its packages{password}"))
                             .on_disabled_hover_text(if used { why } else { "" })
                             .clicked()
                         {
@@ -244,7 +253,7 @@ impl App {
                     for (index, (version, eol)) in info.available.iter().enumerate() {
                         let tags: &[(&str, bool)] = if *eol { &[("end of life", true)] } else { &[] };
                         php_row(ui, &p, index, version, tags, false, |ui| {
-                            let tip = format!("Installs it from {} - asks for your password", info.source);
+                            let tip = format!("Installs it from {}{password}", info.source);
                             if ui
                                 .add_enabled(!busy, egui::Button::new("Add").min_size(Vec2::new(80.0, 28.0)))
                                 .on_hover_text(tip)

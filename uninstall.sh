@@ -5,18 +5,26 @@
 # Stops all modules and undoes the system changes (port setting, group
 # "apache", phpMyAdmin hook) and the app grid entry. Your data in
 # /opt/lamppost (htdocs, databases, configs) is KEPT unless you pass --purge.
-# Fedora's packages (httpd, mariadb, php, ...) stay installed.
+# Fedora's packages (httpd, mariadb, php, ...) stay installed, and so do
+# Homebrew's on macOS.
 #
 set -euo pipefail
 PREFIX=/opt/lamppost
 SYSCTL_CONF=/etc/sysctl.d/50-lamppost.conf
 PMA_CONF=/etc/phpMyAdmin/config.inc.php
+MACOS=0
+[ "$(uname -s)" = Darwin ] && MACOS=1
 
 say() { printf '\033[1;33m==>\033[0m %s\n' "$*"; }
 
 if [ "${1:-}" = "--root-part" ]; then
     [ "$(id -u)" -eq 0 ] || exit 1
     owner=$2 purge=$3
+    # macOS: /opt/lamppost was all LAMPPost asked root for
+    if [ "$MACOS" -eq 1 ]; then
+        [ "$purge" = 1 ] && rm -rf "$PREFIX"
+        exit 0
+    fi
     rm -f "$SYSCTL_CONF"
     # (in a container or a locked-down kernel this cannot be written; the
     # rest of the clean-up still has to run)
@@ -57,20 +65,36 @@ if [ -x "$PREFIX/lamppost" ]; then
     [ -e "$PREFIX/addons/db" ] && { "$PREFIX/lamppost" db stop || true; }
     [ -e "$PREFIX/addons/node" ] && { "$PREFIX/lamppost" app stop || true; }
 fi
-# the control panel window and its tray icon
+# the control panel window and its tray icon (macOS: they run from the app)
 pkill -f "^$PREFIX/lamppost-control" 2>/dev/null || true
+pkill -f "LAMPPost.app/Contents/MacOS/lamppost-control" 2>/dev/null || true
 
-say "Removing app grid entry"
-rm -f ~/.local/share/applications/lixampp-control.desktop \
-      ~/.local/share/icons/hicolor/scalable/apps/lixampp.svg \
-      ~/.config/autostart/lixampp-control.desktop
-rm -f ~/.local/share/applications/lamppost-control.desktop \
-      ~/.local/share/icons/hicolor/scalable/apps/lamppost.svg \
-      ~/.config/autostart/lamppost-control.desktop
-update-desktop-database -q ~/.local/share/applications 2>/dev/null || true
+if [ "$MACOS" -eq 1 ]; then
+    say "Removing the app and the login item"
+    rm -rf ~/Applications/LAMPPost.app
+    launchctl bootout "gui/$(id -u)/org.lamppost.tray" 2>/dev/null || true
+    rm -f ~/Library/LaunchAgents/org.lamppost.tray.plist
+    # Homebrew's phpMyAdmin settings belong to you: no password for that
+    for conf in /opt/homebrew/etc/phpmyadmin.config.inc.php /usr/local/etc/phpmyadmin.config.inc.php; do
+        [ -f "$conf" ] && sed -i '' '/^\/\* LAMPPost: use LAMPPost/,/^}$/d' "$conf"
+    done
+    if [ "$PURGE" -eq 1 ]; then
+        say "Removing $PREFIX - password required (sudo)"
+        sudo /bin/bash "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/uninstall.sh" --root-part "$(id -un)" "$PURGE"
+    fi
+else
+    say "Removing app grid entry"
+    rm -f ~/.local/share/applications/lixampp-control.desktop \
+          ~/.local/share/icons/hicolor/scalable/apps/lixampp.svg \
+          ~/.config/autostart/lixampp-control.desktop
+    rm -f ~/.local/share/applications/lamppost-control.desktop \
+          ~/.local/share/icons/hicolor/scalable/apps/lamppost.svg \
+          ~/.config/autostart/lamppost-control.desktop
+    update-desktop-database -q ~/.local/share/applications 2>/dev/null || true
 
-say "Undoing system changes - password required"
-pkexec "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/uninstall.sh" --root-part "$(id -un)" "$PURGE"
+    say "Undoing system changes - password required"
+    pkexec "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/uninstall.sh" --root-part "$(id -un)" "$PURGE"
+fi
 
 if [ "$PURGE" -eq 1 ]; then
     say "Removed $PREFIX including all websites and databases"

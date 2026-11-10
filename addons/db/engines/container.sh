@@ -27,6 +27,11 @@ ENGINE_WHY="$ENGINE_LABEL runs in a rootless Podman container, because no distri
 
 engine_packages() { echo "podman"; }
 
+# On macOS Podman runs its containers in a Linux VM, which must be started
+# and must see /opt/lamppost (by default it only shares your home folder):
+#   podman machine init -v "$HOME:$HOME" -v /opt/lamppost:/opt/lamppost
+#   podman machine start
+
 engine_available() { command -v podman >/dev/null 2>&1; }
 
 container_name() { echo "lamppost-$NAME"; }

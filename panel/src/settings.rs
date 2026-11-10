@@ -14,6 +14,10 @@ pub fn path(parts: &str) -> PathBuf {
 
 pub const MODULE_KEYS: [&str; 5] = ["apache", "mariadb", "ftp", "mail", "tomcat"];
 
+/// The desktop's own choice of program for text files ("open -t": TextEdit,
+/// or what Finder is set to use).
+const DEFAULT_EDITOR: &str = if cfg!(target_os = "macos") { "open -t" } else { "xdg-open" };
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Look {
     Modern,
@@ -67,12 +71,12 @@ impl Settings {
             .get("Common", "Editor")
             .map(str::to_string)
             .unwrap_or_else(|| {
-                if which("gnome-text-editor").is_some() { "gnome-text-editor".into() } else { "xdg-open".into() }
+                if which("gnome-text-editor").is_some() { "gnome-text-editor".into() } else { DEFAULT_EDITOR.into() }
             })
     }
 
     pub fn set_editor(&mut self, value: &str) {
-        let value = if value.trim().is_empty() { "xdg-open" } else { value.trim() };
+        let value = if value.trim().is_empty() { DEFAULT_EDITOR } else { value.trim() };
         self.ini.set("Common", "Editor", value);
     }
 
@@ -167,8 +171,13 @@ impl Settings {
     }
 }
 
-/// ~/.config/autostart entry: start the panel (tray only) at login.
+/// ~/.config/autostart entry: start the panel (tray only) at login. On
+/// macOS a launch agent in ~/Library/LaunchAgents does that.
 pub fn login_autostart_file() -> PathBuf {
+    if cfg!(target_os = "macos") {
+        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/tmp"));
+        return home.join("Library/LaunchAgents/org.lamppost.tray.plist");
+    }
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
@@ -187,6 +196,9 @@ pub fn set_login_autostart(enabled: bool) -> std::io::Result<()> {
             std::fs::create_dir_all(dir)?;
         }
         let exe = own_program();
+        if cfg!(target_os = "macos") {
+            return std::fs::write(&file, launch_agent(&exe));
+        }
         std::fs::write(
             &file,
             format!(
@@ -201,6 +213,34 @@ pub fn set_login_autostart(enabled: bool) -> std::io::Result<()> {
     } else {
         Ok(())
     }
+}
+
+/// macOS: starts the menu bar icon at login (read at the next login).
+fn launch_agent(exe: &std::path::Path) -> String {
+    let exe = exe.display().to_string().replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- LAMPPost: the menu bar icon at login (Config > Start the tray icon at login) -->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>org.lamppost.tray</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>{exe}</string>
+        <string>--tray</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>LimitLoadToSessionType</key>
+    <string>Aqua</string>
+    <key>ProcessType</key>
+    <string>Interactive</string>
+</dict>
+</plist>
+"#
+    )
 }
 
 /// The program to start again later (the window, the tray, at login).
@@ -223,8 +263,23 @@ pub fn own_program() -> PathBuf {
 
 /// An update replaced the running program's file (it keeps running from the
 /// old one until it is restarted).
+#[cfg(not(target_os = "macos"))]
 pub fn program_replaced() -> bool {
     std::fs::read_link("/proc/self/exe").is_ok_and(|exe| exe.to_string_lossy().ends_with(" (deleted)"))
+}
+
+/// macOS cannot tell that the running file was deleted: the file at the
+/// program's path is compared with the one there at startup (main notes it).
+#[cfg(target_os = "macos")]
+pub fn program_replaced() -> bool {
+    use std::os::unix::fs::MetadataExt;
+    fn file_id() -> Option<(u64, u64)> {
+        let meta = std::fs::metadata(std::env::current_exe().ok()?).ok()?;
+        Some((meta.dev() as u64, meta.ino()))
+    }
+    static AT_START: std::sync::OnceLock<Option<(u64, u64)>> = std::sync::OnceLock::new();
+    let at_start = *AT_START.get_or_init(file_id);
+    at_start.is_some() && file_id().is_some_and(|now| Some(now) != at_start)
 }
 
 pub fn which(program: &str) -> Option<PathBuf> {

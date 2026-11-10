@@ -5,6 +5,7 @@
 use crate::ini::Ini;
 use crate::settings::path;
 use std::io::{BufRead, BufReader};
+#[cfg(target_os = "linux")]
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -88,7 +89,9 @@ impl Follower {
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
         // SAFETY: prctl is async-signal-safe; it only asks the kernel to end
-        // the tool should the panel die without stopping it
+        // the tool should the panel die without stopping it (macOS has no such
+        // thing: there the tool ends when its next write finds the pipe closed)
+        #[cfg(target_os = "linux")]
         unsafe {
             command.pre_exec(|| {
                 libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);

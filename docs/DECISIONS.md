@@ -12,8 +12,8 @@ for Node apps, one-click WordPress/Laravel.
 
 ## Mail inbox (2026-10-05)
 
-1. **One tool reads mail.** `mail/lamppost-mail` (Python, standard library)
-   does all parsing; `lamppost mail ...` and the dashboard page both call it,
+1. **One tool reads mail.** `mail/lamppost-mail` (Rust since 2026-11, see
+   "Rust servers and readers"; Python before) does all parsing; `lamppost mail ...` and the dashboard page both call it,
    the page with `--json`. No MIME parser in PHP.
 2. **Dashboard pages find the prefix from their own path**
    (`dirname(__DIR__, 2)`), so they run in a throw-away prefix for tests.
@@ -31,7 +31,7 @@ for Node apps, one-click WordPress/Laravel.
 7. **Polling outside the panel follows Config › Power** by asking a tool:
    `lamppost mail status --json` returns `interval` (5 s, or 20 s when saving
    power). The battery rule is the panel's (`panel/src/power.rs`), repeated
-   in `lamppost-mail`; `LAMPPOST_POWER=battery|ac` overrides it in both.
+   in `tools/src/power.rs`; `LAMPPOST_POWER=battery|ac` overrides it in both.
    Pages poll only while their tab is visible.
 8. **Private by default**: files that can hold secrets are created 0600 in
    0700 folders; an update tightens what an older release left open.
@@ -94,7 +94,7 @@ The one exception to "distribution packages only", approved by the user.
 
 ## Log viewer (2026-10-05)
 
-1. **One tool reads logs**: `lamppost-logs` (Python). `lamppost logs ...`
+1. **One tool reads logs**: `lamppost-logs` (Rust, `tools/`). `lamppost logs ...`
    runs it, and the panel's viewer starts `lamppost logs <log> -f --levels`
    and only displays its output. Tailing, rotation and truncation handling
    and the level of a line exist once. (The panel reads PID files itself;
@@ -108,11 +108,89 @@ The one exception to "distribution packages only", approved by the user.
 4. **Log ids**: a module's name is its main log (`apache`), other files
    `apache-access`, `php` ...; `db:<instance>`, `app:<name>`. The list is
    in `sources()` of lamppost-logs - add new log files there only.
-5. **Power**: the rule shared by the Python tools is `lib/lamppost_power.py`
-   (`saving(prefix)`); lamppost-mail and lamppost-logs both import it. The
+5. **Power**: the rule shared by the tools is `tools/src/power.rs`
+   (`saving(prefix)`); lamppost-mail and lamppost-logs both use it. The
    panel keeps its own copy in `panel/src/power.rs` - two places, not three.
 6. **Pause and a minimised window stop the tool** (SIGSTOP/SIGCONT), so
    nothing polls while nobody looks; it goes on where it was. The tool ends
    with the dialog, and with the panel (PR_SET_PDEATHSIG).
 7. **A long-running helper per open dialog is fine; a program per poll is
    not** - the same line the panel has always drawn.
+
+## macOS port (2026-10-29)
+
+1. **Homebrew is the distribution.** `LAMPPOST_OS=macos`, `LAMPPOST_FAMILY=brew`
+   in `distro.sh`; every path comes from `$BREW_PREFIX/opt/<formula>`
+   (/opt/homebrew or /usr/local). Formulae that are keg-only (php@8.3,
+   mysql@8.4, node@22, openjdk) are what makes side-by-side versions work.
+2. **Same layout, same scripts.** `/opt/lamppost` stays the prefix (created
+   once with `sudo`; nothing else needs root on macOS). No separate macOS
+   scripts: Linux and macOS differ only where a command differs.
+3. **What differs between the two lives in the second half of `distro.sh`**:
+   `proc_cmdline`, `pid_alive`, `listening_ports`, `port_listening`,
+   `DETACH`, `sed_i`, `sha256_of`, `file_size`, `lock_fd`,
+   `tomcat_localhost_only`. Scripts never use `/proc`, `ss`, `setsid`,
+   `flock`, `stat -c` or GNU `sed -i` directly any more.
+4. **`"${DETACH[@]}" program &`, not a function**: a function run with `&`
+   is a subshell, so `$!` would not be the server (Tomcat's PID file and an
+   app's process group depend on it). macOS has no setsid; Python's
+   `os.setsid()` + `execvp` keeps the PID.
+5. **Bash 4+ everywhere**: macOS ships 3.2. install.sh re-runs itself with
+   Homebrew's bash (installing it first), and rewrites the `#!/bin/bash` and
+   `#!/usr/bin/python3` lines of the files it installs (`fix_shebang`).
+6. **Listening ports from netstat** on macOS: lsof only sees your own
+   processes. The panel adds lsof's names for your own.
+7. **pip was the one exception on macOS** (until 2026-11): pyftpdlib and
+   aiosmtpd are not in Homebrew, so they went into `/opt/lamppost/python`.
+   Gone with the Rust servers; install.sh removes the folder.
+8. **The panel**: the binary lives in `~/Applications/LAMPPost.app`
+   (ad-hoc signed, quarantine removed by install.sh); `/opt/lamppost/lamppost-control`
+   is a two-line script that starts it. The tray is the menu bar icon
+   (`tray_macos.rs`, tray-icon on winit's event loop, no Dock icon); its
+   menu and logic are shared with the Linux tray (`tray::entries`,
+   `TrayLogic`). Process command lines come from sysctl(KERN_PROCARGS2),
+   the battery from IOKit - still no program per poll.
+9. **MySQL is native on macOS** (`mysql-native.sh`, Homebrew's mysql@8.4):
+   the container was only ever there because no distribution packages MySQL
+   next to MariaDB. MongoDB stays in Podman.
+10. **CI runs the port on a real Mac** (`macos` job): clippy, `make test`, and
+    a real `./install.sh` that serves the dashboard and phpMyAdmin.
+
+## Rust servers and readers (2026-11-08)
+
+Asked for by the user: the Python programs rewritten in Rust.
+
+1. **`tools/` is one crate (`lamppost-tools`) with four binaries**:
+   `lamppost-ftpd`, `mail-catcher`, `lamppost-mail`, `lamppost-logs`, and a
+   small library for what they share (INI files, Config > Power, JSON
+   output). A crate of its own, not part of `panel/`: the tests build it
+   without the window's dependencies, and its own `Cargo.lock`.
+2. **Drop-in**: the same paths in `/opt/lamppost`, options, exit codes,
+   output (the JSON is byte for byte what Python's `json.dump` wrote) and log
+   line formats - `lamppost`, the panel, `mail.php` and the tests did not
+   change behaviour. Checked by diffing old and new output on the same mails.
+3. **"Distribution packages only"** stays the rule for what runs a site
+   (Apache, PHP, MariaDB, Tomcat). The FTP server and the mail catcher were
+   LAMPPost's own scripts on pyftpdlib and aiosmtpd before; now the protocol
+   code is LAMPPost's as well, and its fixes come with LAMPPost releases, not
+   with `dnf upgrade`. Both listen on 127.0.0.1 by default.
+4. **Few crates, no async runtime**: libc, chrono, regex, mail-parser (with
+   all charsets). A thread per connection, at most 32 FTP and 64 SMTP
+   connections; SIGTERM goes to one thread (`sigwait`) that writes the last
+   log line and removes the PID file.
+5. **FTP**: RFC 959 plus EPSV/EPRT, REST, SIZE, MDTM, MFMT, MLSD/MLST and
+   SITE CHMOD; no TLS. A path is normalised as the client sees it, then the
+   real path (symlinks resolved) must lie inside the user's home, or the
+   command is refused. Permission letters, the 3 s delay after a failed
+   login and the log lines are pyftpdlib's.
+6. **Mail catcher**: any AUTH PLAIN/LOGIN is accepted (new), messages up to
+   32 MB; everything else as aiosmtpd answered.
+7. **Installed like the panel**: packages carry the binaries in
+   `share/lamppost/tools/`; `install.sh` takes them from `tools/`,
+   `tools/target/release`, or builds them with cargo. Without either, FTP,
+   the mail catcher and the two readers are missing and the rest works.
+8. **Tests take the binaries from `LAMPPOST_TOOLS`** (default
+   `tools/target/release`). CI and `tests/in-containers.sh` build static
+   musl binaries once, because Debian's and Ubuntu's Rust is older than the
+   code needs. `tests/ftp.sh` (ftplib and curl) is new.
+

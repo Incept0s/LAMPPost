@@ -1,6 +1,7 @@
 #!/bin/bash
 # MySQL engine for lamppost-db: the official image in rootless Podman (see
-# container.sh for why). Sourced by lamppost-db.
+# container.sh for why); on macOS Homebrew's mysql@8.4 (mysql-native.sh).
+# Sourced by lamppost-db.
 #
 #   data/                   MySQL's data directory (/var/lib/mysql inside)
 #   logs/container.log      the server's output
@@ -11,10 +12,16 @@
 
 ENGINE_LABEL=MySQL
 ENGINE_BASE_PORT=3308
-ENGINE_IMAGE=docker.io/library/mysql:8.4
-ENGINE_VERSION_ENV=MYSQL_VERSION
 ENGINE_ADMIN="adminer"
 ENGINE_PHP_EXT="mysqli"
+if [ "$LAMPPOST_FAMILY" = brew ]; then
+    # macOS: Homebrew packages MySQL next to MariaDB, so no container
+    # shellcheck source=mysql-native.sh
+    . "$ADDON/engines/mysql-native.sh"
+    return 0
+fi
+ENGINE_IMAGE=docker.io/library/mysql:8.4
+ENGINE_VERSION_ENV=MYSQL_VERSION
 if [ "$LAMPPOST_FAMILY" = deb ]; then ENGINE_PHP_PACKAGE="php-mysql"; else ENGINE_PHP_PACKAGE="php-mysqlnd"; fi
 CONTAINER_DATA=/var/lib/mysql
 # shellcheck source=container.sh

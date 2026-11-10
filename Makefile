@@ -11,18 +11,20 @@ TESTS := $(filter-out tests/in-containers.sh,$(wildcard tests/*.sh))
 # run as root inside a throw-away container only (see their headers)
 CONTAINER_TESTS := $(wildcard tests/container/*.sh)
 
-.PHONY: help install uninstall lint test test-containers panel tarball rpm deb appimage dist clean
+.PHONY: help install uninstall lint test test-containers panel tools tarball rpm deb appimage macos dist clean
 
 help:
 	@echo "make install    - install LAMPPost from this source tree (./install.sh)"
 	@echo "make uninstall  - remove LAMPPost (keeps /opt/lamppost)"
-	@echo "make lint       - check the shell scripts and compile the Python"
+	@echo "make lint       - check the shell scripts, clippy for the Rust programs"
 	@echo "make test       - functional tests in a throw-away folder (tests/*.sh)"
 	@echo "make test-containers - the same on Fedora, Debian and Ubuntu, like CI (needs podman)"
 	@echo "make panel      - build the control panel (cargo build --release)"
+	@echo "make tools      - build the FTP server, mail catcher and readers (tools/)"
 	@echo "make rpm        - build an RPM into rpmbuild/RPMS/"
 	@echo "make deb        - build a .deb into dist/ (uses a Debian container when needed)"
 	@echo "make appimage   - build an AppImage into dist/"
+	@echo "make macos      - build the macOS download into dist/ (on a Mac)"
 	@echo "make dist       - build all three packages"
 	@echo "make clean      - remove build output"
 
@@ -35,7 +37,7 @@ uninstall:
 lint:
 	bash -n install.sh uninstall.sh src/lamppost src/distro.sh src/addon-lib.sh src/php-versions.sh $(ADDON_SCRIPTS) $(TESTS) $(CONTAINER_TESTS) tests/in-containers.sh
 	cd panel && cargo build --release --quiet
-	python3 -m py_compile src/lamppost-ftpd src/mail-catcher src/lamppost-mail src/lamppost-logs src/lamppost_power.py
+	cd tools && cargo clippy --release --quiet --all-targets -- -D warnings && cargo test --release --quiet
 	@if command -v shellcheck >/dev/null; then \
 	    shellcheck -S warning -x install.sh uninstall.sh src/lamppost src/distro.sh src/addon-lib.sh src/php-versions.sh $(ADDON_SCRIPTS) $(TESTS) $(CONTAINER_TESTS) tests/in-containers.sh; \
 	else echo "shellcheck not installed - skipped"; fi
@@ -46,9 +48,10 @@ lint:
 	@echo "lint ok"
 
 # start -> check -> stop of what can run without an installation; CI runs
-# this on Fedora, Debian and Ubuntu
-test:
-	@for t in $(TESTS); do echo "== $$t"; $$t || exit 1; done
+# this on Fedora, Debian, Ubuntu and macOS (where "bash" is Homebrew's: the
+# tests' own #!/bin/bash would be macOS's bash 3.2)
+test: tools
+	@for t in $(TESTS); do echo "== $$t"; bash $$t || exit 1; done
 
 # add PHP=1 for tests/container/php-versions.sh too (slow: it installs LAMPPost)
 test-containers:
@@ -69,7 +72,13 @@ rpm: tarball
 panel:
 	cd panel && cargo build --release
 
-deb: panel
+# the tests run these; LAMPPOST_TOOLS=<folder> uses binaries built elsewhere
+# (CI and tests/in-containers.sh build static ones once for every distribution)
+tools:
+	@if [ -n "$$LAMPPOST_TOOLS" ]; then echo "tools from $$LAMPPOST_TOOLS"; \
+	else cd tools && cargo build --release; fi
+
+deb: panel tools
 	@if command -v dpkg-deb >/dev/null; then \
 	    packaging/build-deb.sh $(VERSION); \
 	else \
@@ -80,11 +89,14 @@ deb: panel
 	       . $$HOME/.cargo/env && CARGO_TARGET_DIR=/tmp/target packaging/build-deb.sh $(VERSION)'; \
 	fi
 
-appimage: panel
+appimage: panel tools
 	packaging/build-appimage.sh $(VERSION)
+
+macos:
+	packaging/build-macos.sh $(VERSION)
 
 dist: rpm deb appimage
 	@ls -lh dist/ rpmbuild/RPMS/*/*.rpm 2>/dev/null
 
 clean:
-	rm -rf $(TOPDIR) dist build panel/target src/__pycache__
+	rm -rf $(TOPDIR) dist build panel/target tools/target

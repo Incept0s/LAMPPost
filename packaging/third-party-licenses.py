@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Write the licence texts of every Rust crate built into the control panel.
+"""Write the licence texts of every Rust crate built into LAMPPost's programs:
+the control panel (panel/) and the servers and readers (tools/).
 
 The crates' licences (MIT, Apache-2.0, BSD, Zlib, ...) allow redistribution on
 the condition that their notices travel with the binary. The packaging
@@ -80,25 +81,32 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE."""
 
 
+# LAMPPost's own crates, and the programs they build
+OWN = {"lamppost-control", "lamppost-tools"}
+
+
 def main(output: str) -> None:
-    metadata = json.loads(subprocess.run(
-        ["cargo", "metadata", "--format-version", "1", "--locked",
-         "--manifest-path", str(ROOT / "panel" / "Cargo.toml")],
-        check=True, capture_output=True, text=True).stdout)
-    used = {node["id"] for node in metadata["resolve"]["nodes"]}
-    crates = sorted(
-        (p for p in metadata["packages"] if p["id"] in used and p["name"] != "lamppost-control"),
-        key=lambda p: (p["name"], p["version"]),
-    )
+    found = {}
+    for crate_dir in ("panel", "tools"):
+        metadata = json.loads(subprocess.run(
+            ["cargo", "metadata", "--format-version", "1", "--locked",
+             "--manifest-path", str(ROOT / crate_dir / "Cargo.toml")],
+            check=True, capture_output=True, text=True).stdout)
+        used = {node["id"] for node in metadata["resolve"]["nodes"]}
+        for package in metadata["packages"]:
+            if package["id"] in used and package["name"] not in OWN:
+                found[(package["name"], package["version"])] = package
+    crates = [found[key] for key in sorted(found)]
 
     seen = {}          # text hash -> crate that printed it first
     apache_texts = []
     out = []
-    out.append("Third-party licences of the LAMPPost control panel\n")
-    out.append("=" * 52 + "\n\n")
-    out.append(f"The lamppost-control binary contains {len(crates)} Rust crates. Their\n")
-    out.append("licence notices follow. Where a crate offers a choice of licences, LAMPPost\n")
-    out.append("uses it under the permissive option (MIT or Apache-2.0).\n")
+    out.append("Third-party licences of LAMPPost's programs\n")
+    out.append("=" * 43 + "\n\n")
+    out.append("The binaries lamppost-control, lamppost-ftpd, mail-catcher, lamppost-mail\n")
+    out.append(f"and lamppost-logs contain {len(crates)} Rust crates. Their licence notices\n")
+    out.append("follow. Where a crate offers a choice of licences, LAMPPost uses it under\n")
+    out.append("the permissive option (MIT or Apache-2.0).\n")
     missing = []
     for crate in crates:
         label = f"{crate['name']} {crate['version']}"

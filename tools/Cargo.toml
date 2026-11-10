@@ -1,0 +1,20 @@
+[package]
+name = "lamppost-tools"
+version = "2.0.0"
+edition = "2024"
+rust-version = "1.88"
+description = "LAMPPost's own servers and command line tools: FTP server, mail catcher, mail and log reader"
+license = "MIT"
+repository = "https://github.com/Incept0s/lamppost"
+
+[dependencies]
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
+libc = "0.2.191"
+mail-parser = { version = "0.11.9", features = ["full_encoding"] }
+regex = "1.13.1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true

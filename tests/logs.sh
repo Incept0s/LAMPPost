@@ -5,7 +5,9 @@
 #
 #   tests/logs.sh
 #
-# Needs python3 only. Nothing outside a temporary folder is touched.
+# Needs python3 (to write a large file) and the tools built (cargo build
+# --release in tools/, or LAMPPOST_TOOLS=<folder with the binaries>).
+# Nothing outside a temporary folder is touched.
 set -euo pipefail
 
 if [ "$(id -u)" -eq 0 ]; then
@@ -15,6 +17,8 @@ if [ "$(id -u)" -eq 0 ]; then
 fi
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+TOOLS=${LAMPPOST_TOOLS:-$ROOT/tools/target/release}
+[ -x "$TOOLS/lamppost-logs" ] || { echo "tests/logs.sh: $TOOLS/lamppost-logs is missing - run: cd tools && cargo build --release" >&2; exit 1; }
 T=$(mktemp -d)
 PREFIX=$T/prefix
 PASSED=0
@@ -30,7 +34,7 @@ fail() { echo "  FAIL  $1" >&2; exit 1; }
 is() {  # <description> <got> <expected>
     if [ "$2" = "$3" ]; then ok "$1"; else fail "$1: got '$2', expected '$3'"; fi
 }
-logs() { python3 "$PREFIX/lamppost-logs" --prefix "$PREFIX" "$@"; }
+logs() { "$PREFIX/lamppost-logs" --prefix "$PREFIX" "$@"; }
 appears() {  # <text> <file>: within 8 seconds
     for _ in $(seq 1 80); do
         grep -qF -- "$1" "$2" 2>/dev/null && return 0
@@ -39,9 +43,8 @@ appears() {  # <text> <file>: within 8 seconds
     return 1
 }
 
-mkdir -p "$PREFIX"/{lib,apache/logs,php/logs,databases/main/logs,apps/shop/logs,apps/NotAnApp/logs}
-cp "$ROOT/src/lamppost-logs" "$PREFIX/"
-cp "$ROOT/src/lamppost_power.py" "$PREFIX/lib/"
+mkdir -p "$PREFIX"/{apache/logs,php/logs,databases/main/logs,apps/shop/logs,apps/NotAnApp/logs}
+cp "$TOOLS/lamppost-logs" "$PREFIX/"
 ERRORS=$PREFIX/apache/logs/error_log
 for i in $(seq 1 120); do echo "[core:notice] line $i of the error log"; done > "$ERRORS"
 {
@@ -98,7 +101,7 @@ is "the end of a $(du -h "$BIG" | cut -f1) file" "$(printf '%s\n' "$LAST" | tail
 echo "Following"
 OUT=$T/follow.out
 # started directly, not through the function: $! must be the tool itself
-python3 "$PREFIX/lamppost-logs" --prefix "$PREFIX" apache -n 1 -f --levels > "$OUT" 2>&1 &
+"$PREFIX/lamppost-logs" --prefix "$PREFIX" apache -n 1 -f --levels > "$OUT" 2>&1 &
 FOLLOWER=$!
 appears "the last line" "$OUT" || fail "follow starts with the end of the file"
 ok "follow starts with the end of the file"
@@ -123,7 +126,7 @@ echo "[core:notice] first line after the truncation" >> "$ERRORS"
 appears "first line after the truncation" "$OUT" && ok "it goes on after the file was emptied" || fail "truncation"
 kill "$FOLLOWER"; wait "$FOLLOWER" 2>/dev/null || true; FOLLOWER=
 # a log that does not exist yet
-python3 "$PREFIX/lamppost-logs" --prefix "$PREFIX" php -f --levels > "$OUT" 2>&1 &
+"$PREFIX/lamppost-logs" --prefix "$PREFIX" php -f --levels > "$OUT" 2>&1 &
 FOLLOWER=$!
 appears "!	waiting" "$OUT" || fail "it waits for a log that does not exist yet"
 echo "PHP Warning:  the first PHP error" > "$PREFIX/php/logs/php_error_log"

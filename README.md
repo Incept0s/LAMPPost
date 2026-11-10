@@ -9,6 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Fedora](https://img.shields.io/badge/Fedora-43%2B-51a2da.svg)](https://fedoraproject.org/)
 [![Debian](https://img.shields.io/badge/Debian-13%2B-a80030.svg)](https://www.debian.org/)
+[![macOS](https://img.shields.io/badge/macOS-13%2B-555555.svg)](#macos)
 [![Packages](https://img.shields.io/badge/packages-RPM%20%7C%20DEB%20%7C%20AppImage-f27121.svg)](../../releases)
 
 [![Skills](https://skillicons.dev/icons?i=linux,redhat,debian,ubuntu,rust,php,mysql,postgres,sqlite,mongodb,nodejs,vite,python,bash&theme=dark)](https://skillicons.dev)
@@ -21,7 +22,7 @@
 
 If you know XAMPP from Windows, you know the idea: one window with Start and
 Stop buttons for Apache, a database, FTP, mail and Tomcat, plus a folder where
-you drop your PHP files. LAMPPost is that window for Linux.
+you drop your PHP files. LAMPPost is that window for Linux and macOS.
 
 The difference is what runs underneath. XAMPP ships its own copies of Apache,
 MariaDB and PHP, and they are only as current as the next XAMPP release.
@@ -29,7 +30,9 @@ LAMPPost ships **none** of them. It starts the packages your system already
 has, with its own configuration, its own folders and its own log files, all in
 one place. So your local server runs the same up-to-date, security-patched
 software as the rest of your machine, and your package manager keeps it that
-way.
+way. On macOS, Homebrew plays the distribution's part. The only servers
+LAMPPost brings itself are the small ones no distribution packages as such:
+the FTP server and the mail catcher, two Rust programs of its own.
 
 **No root, no password.** Once it is set up, starting and stopping modules
 never asks for a password: every module runs as your own user.
@@ -40,8 +43,8 @@ never asks for a password: every module runs as your own user.
 |--------|--------------------|-------|
 | **Apache** | Apache HTTP Server + PHP-FPM | 80, 443 |
 | **MariaDB** | MariaDB server, with phpMyAdmin | 3306 |
-| **FTP Server** | pyftpdlib, with its own user list | 21 |
-| **Mail Catcher** | aiosmtpd — catches mail instead of sending it, saves it as `.eml` | 25 |
+| **FTP Server** | LAMPPost's own (Rust), with its own user list | 21 |
+| **Mail Catcher** | LAMPPost's own (Rust) — catches mail instead of sending it, saves it as `.eml` | 25 |
 | **Tomcat** | Apache Tomcat | 8080, 8005 |
 
 Everything listens on `127.0.0.1` only, so nothing is reachable from your
@@ -66,6 +69,7 @@ program; pick whichever fits your system.
 | **RPM** | Fedora, RHEL | `sudo dnf install ./lamppost-*.rpm` then `lamppost-setup` |
 | **DEB** | Debian 13+, Ubuntu 24.04+ | `sudo apt install ./lamppost_*.deb` then `lamppost-setup` |
 | **AppImage** | anything else | `chmod +x LAMPPost-*.AppImage` then `./LAMPPost-*.AppImage --setup` |
+| **macOS** | macOS 13+ with [Homebrew](https://brew.sh) | unpack `LAMPPost-*-macos.tar.gz`, then `./install.sh` in it - see [macOS](#macos) |
 
 **Updating**, for example from 1.0 to 2.0, needs no uninstall and no setup:
 install the new package over the old one (`sudo dnf install ./lamppost-2.0-*.rpm`
@@ -98,10 +102,12 @@ cd lamppost
 ./install.sh
 ```
 
-The control panel is a Rust program, so `cargo` is needed to build it (`sudo
-dnf install cargo` or `sudo apt install cargo`, or [rustup](https://rustup.rs)
-if your distribution's Rust is older than 1.88). Without it everything still
-works from the terminal; only the window is missing.
+The control panel, the FTP server, the mail catcher and the `lamppost mail`
+and `lamppost logs` readers are Rust programs, so `cargo` is needed to build
+them (`sudo dnf install cargo` or `sudo apt install cargo`, or
+[rustup](https://rustup.rs) if your distribution's Rust is older than 1.88).
+Without it Apache, MariaDB and Tomcat still work from the terminal; the
+window, FTP and the mail catcher are missing.
 
 Running `./install.sh` again is safe: it updates the program files and keeps
 your configuration, databases and everything in `htdocs`. To update after a
@@ -115,20 +121,70 @@ PostgreSQL, SQLite, Podman and Node.js come from your package manager.
 Log out and back in once after the first install, so the new group membership
 takes effect.
 
+### macOS
+
+LAMPPost runs on macOS 13 (Ventura) and newer, on Apple silicon and Intel
+Macs. Everything it starts comes from [Homebrew](https://brew.sh), which
+takes the place of the distribution: install Homebrew first, then unpack the
+macOS download (or clone this repository) and run
+
+```bash
+./install.sh
+```
+
+It installs what is missing with `brew install` (Homebrew's bash, httpd,
+php, phpmyadmin, mariadb, tomcat, python3, openssl@3) and asks for your
+password once, with `sudo`, only to create `/opt/lamppost`. After that,
+nothing ever needs a password: macOS lets every program use ports below 1024,
+Homebrew installs as you, and every module runs as you.
+
+What is different from Linux:
+
+* **The control panel** is `~/Applications/LAMPPost.app` (Launchpad,
+  Spotlight). Closing the window leaves LAMPPost in the **menu bar**, where
+  the tray icon is on Linux; Config › "Start the tray icon at login" adds a
+  launch agent in `~/Library/LaunchAgents`.
+* **The FTP server and the mail catcher** are LAMPPost's own Rust programs,
+  as on Linux, so they need nothing from Homebrew or pip. (Up to 2.0 they
+  were Python programs with packages from pip in `/opt/lamppost/python`; an
+  update removes that folder.)
+* **Updates** (the Updates dialog, or `brew upgrade`) are Homebrew's.
+  **Services** shows Homebrew's own services (`brew services`) for Apache,
+  PHP, MariaDB, MySQL and Tomcat, which would take the same ports.
+* **More PHP versions** come from Homebrew's `php@8.3`, `php@8.4` ...
+  formulae (`lamppost php add 8.3`): no extra package source, no password.
+* **lamppost-db**: PostgreSQL, Valkey, SQLite and MariaDB are Homebrew's,
+  and so is **MySQL** (`mysql@8.4`, installed next to MariaDB) - no
+  container. MongoDB still runs in Podman, whose Linux VM must see
+  `/opt/lamppost`: `podman machine init -v "$HOME:$HOME" -v
+  /opt/lamppost:/opt/lamppost`, then `podman machine start`.
+* **lamppost-node**: extra Node.js versions are Homebrew's `node@22` ...
+  (`lamppost app node-install distro-22`) or nodejs.org's macOS builds.
+* The addons come from the source tree: `./install.sh --with-db
+  --with-node`.
+
+`./uninstall.sh` removes the app, the login item and the phpMyAdmin hook;
+`--purge` also removes `/opt/lamppost` (with `sudo`). Homebrew's packages stay
+installed.
+
+To build the macOS download yourself, run `make macos` on a Mac.
+
 ## Requirements
 
 * Fedora 43+, Debian 13+, Ubuntu 24.04+ (other distributions may work; the
-  package names are detected, not hard-coded)
+  package names are detected, not hard-coded), or macOS 13+ with Homebrew
 * A desktop session for the control panel — no Qt, GTK or Python runtime
-  needed, the panel is a single 13 MB binary
+  needed, the panel is a single 13 MB binary (and the FTP server, the mail
+  catcher and the readers are small binaries of their own)
 * About 1.5 GB of disk space for the packages
 * For the tray icon on GNOME: the
   [AppIndicator extension](https://extensions.gnome.org/extension/615/appindicator-support/)
 
 ## Using it
 
-Open **LAMPPost Control Panel** from the app grid, press **Start** next to
-Apache and MariaDB, and open <http://localhost/>.
+Open **LAMPPost Control Panel** from the app grid (on macOS: **LAMPPost** in
+Launchpad), press **Start** next to Apache and MariaDB, and open
+<http://localhost/>.
 
 * **Admin** opens the module (the dashboard, phpMyAdmin, the mail inbox).
 * **Config** opens its configuration file in your editor.
@@ -530,12 +586,13 @@ Version 2.0: the lamppost-db and lamppost-node addons.
 | | |
 |---|---|
 | Tested | Fedora 44 (daily use); Debian 13 install, start and on-demand package install in a container before release. Addons: every engine, backup and restore, and new Vite apps on Fedora 44; the addon packages on Debian 13, including Adminer and phpMyAdmin |
-| Should work | RHEL-family and Ubuntu 24.04+, same package layout |
-| Packages | RPM, DEB and AppImage, built and linted by CI for every tagged release |
-| Not planned | Flatpak (a sandbox cannot control host services), Windows, macOS |
+| Should work | RHEL-family and Ubuntu 24.04+, same package layout; macOS 13+ with Homebrew, installed and run by CI on a Mac |
+| Packages | RPM, DEB and AppImage, and the macOS download, built by CI for every tagged release |
+| Not planned | Flatpak (a sandbox cannot control host services), Windows |
 
-The control panel is written in Rust, which is what makes the single-file
-AppImage and the dependency-free packages possible.
+The control panel, the FTP server, the mail catcher and the readers are
+written in Rust, which is what makes the single-file AppImage and the
+dependency-free packages possible.
 
 ## Contributing
 
@@ -548,7 +605,7 @@ LAMPPost is MIT licensed — see [LICENSE](LICENSE). Bundled and used
 third-party software, and the trademark notices, are listed in
 [THIRD-PARTY.md](THIRD-PARTY.md). Every package also carries
 `THIRD-PARTY-LICENSES.txt` with the licence notices of all Rust crates compiled
-into the control panel.
+into the control panel and LAMPPost's other programs.
 
 Short version: XAMPP and Apache Friends are registered trademarks of BitRock.
 LAMPPost is an independent project, not affiliated with or endorsed by them,

@@ -88,6 +88,17 @@ pub fn engine(key: &str) -> Option<&'static Engine> {
     ENGINES.iter().find(|e| e.key == key)
 }
 
+/// MySQL on macOS: Homebrew's mysql@8.4 runs natively (mysql-native.sh),
+/// so its instances have "kind = native" and a PID file instead of a container.
+const MYSQL_NATIVE: Engine = Engine {
+    key: "mysql",
+    label: "MySQL",
+    pidfile: "run/mysqld.pid",
+    cmdline: "conf/my.cnf",
+    log: "logs/mysql.log",
+    terminal_admin: false,
+};
+
 pub fn root() -> PathBuf {
     path("databases")
 }
@@ -179,14 +190,22 @@ impl Instance {
         conn_string(&self.engine, &self.name, self.port)
     }
 
+    /// This instance's engine: the same key can run natively or in a container.
+    fn engine_info(&self) -> Option<&'static Engine> {
+        if self.engine == "mysql" && self.kind == Kind::Native {
+            return Some(&MYSQL_NATIVE);
+        }
+        engine(&self.engine)
+    }
+
     pub fn log_file(&self) -> Option<PathBuf> {
-        engine(&self.engine).filter(|e| !e.log.is_empty()).map(|e| self.dir.join(e.log))
+        self.engine_info().filter(|e| !e.log.is_empty()).map(|e| self.dir.join(e.log))
     }
 
     fn refresh(&mut self, containers: &HashSet<String>) {
         self.pid = None;
         self.up = self.kind == Kind::Container && containers.contains(&self.dir.display().to_string());
-        let Some(engine) = engine(&self.engine) else { return };
+        let Some(engine) = self.engine_info() else { return };
         if engine.pidfile.is_empty() {
             return;
         }

@@ -28,7 +28,7 @@ fi
 T=$(mktemp -d)
 PREFIX=$T/prefix
 PASSED=0
-db() { bash "$PREFIX/addons/db/bin/lamppost-db" "$@"; }
+db() { "${BASH_BIN:-bash}" "$PREFIX/addons/db/bin/lamppost-db" "$@"; }
 cleanup() {
     db stop >/dev/null 2>&1 || true
     rm -rf "$T"
@@ -61,11 +61,18 @@ cli() { "$VALKEY_CLI" -h 127.0.0.1 -p "$PORT" "$@"; }
 db start cache >/dev/null || fail "start"
 is "it starts" "$(value cache state)" "running"
 is "it answers" "$(cli ping)" "PONG"
-LISTEN=$(ss -Htln "sport = :$PORT" | awk '{ print $4 }' | sort -u | tr '\n' ' ')
-is "it listens on 127.0.0.1 only" "$LISTEN" "127.0.0.1:$PORT "
+if [ "$LAMPPOST_OS" = macos ]; then
+    # netstat writes "127.0.0.1.6379"
+    LISTEN=$(netstat -an -p tcp | awk -v port=".$PORT" '$NF == "LISTEN" && substr($4, length($4) - length(port) + 1) == port { print $4 }' |
+             sort -u | tr '\n' ' ')
+    is "it listens on 127.0.0.1 only" "$LISTEN" "127.0.0.1.$PORT "
+else
+    LISTEN=$(ss -Htln "sport = :$PORT" | awk '{ print $4 }' | sort -u | tr '\n' ' ')
+    is "it listens on 127.0.0.1 only" "$LISTEN" "127.0.0.1:$PORT "
+fi
 is "protected mode is on" "$(cli config get protected-mode | tail -n1)" "yes"
 is "the connection string" "$(value cache conn)" "redis://127.0.0.1:$PORT/0"
-case "$(tr '\0' ' ' < "/proc/$(value cache pid)/cmdline")" in
+case "$(proc_cmdline "$(value cache pid)")" in
     *"$PREFIX/databases/cache/conf/lamppost.conf"*) ok "the process is recognised by its configuration file" ;;
     *) fail "the process is recognised by its configuration file" ;;
 esac

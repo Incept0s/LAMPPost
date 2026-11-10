@@ -20,18 +20,41 @@ jobs:
           bash -n install.sh uninstall.sh src/lamppost src/distro.sh src/addon-lib.sh src/php-versions.sh tests/*.sh tests/container/*.sh
           shellcheck -S warning -x install.sh uninstall.sh src/lamppost src/distro.sh src/addon-lib.sh src/php-versions.sh \
                      addons/*/bin/* addons/db/engines/*.sh \
-                     packaging/build-deb.sh packaging/build-appimage.sh tests/*.sh tests/container/*.sh
+                     packaging/build-deb.sh packaging/build-appimage.sh packaging/build-macos.sh \
+                     tests/*.sh tests/container/*.sh
       - name: PHP syntax
         run: |
           php -l htdocs/index.php && php -l htdocs/dashboard/index.php && php -l htdocs/dashboard/mail.php
           php -l addons/db/adminer/index.php && php -l templates/phpMyAdmin/config.inc.php
-      - name: Python servers
-        run: python3 -m py_compile src/lamppost-ftpd src/mail-catcher src/lamppost-mail src/lamppost-logs src/lamppost_power.py
       - name: Control panel
         run: cd panel && cargo build --release && cargo clippy --release -- -D warnings && cargo test --release
+      - name: FTP server, mail catcher and readers
+        run: cd tools && cargo clippy --release --all-targets -- -D warnings && cargo test --release
+
+  tools:
+    # The servers and readers the functional tests run, built once as static
+    # (musl) binaries that work on every distribution below - whose own Rust
+    # can be older than the code needs.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+      - name: Build
+        run: cd tools && cargo build --release --target x86_64-unknown-linux-musl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lamppost-tools-musl
+          path: |
+            tools/target/x86_64-unknown-linux-musl/release/lamppost-ftpd
+            tools/target/x86_64-unknown-linux-musl/release/mail-catcher
+            tools/target/x86_64-unknown-linux-musl/release/lamppost-mail
+            tools/target/x86_64-unknown-linux-musl/release/lamppost-logs
 
   test:
     # start -> check -> stop on every supported distribution family
+    needs: tools
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -43,15 +66,23 @@ jobs:
         run: |
           if command -v dnf >/dev/null; then
             dnf -y install --setopt=install_weak_deps=False make findutils util-linux iproute procps-ng \
-              python3 python3-aiosmtpd php-cli curl valkey
+              python3 php-cli curl valkey
           else
             apt-get update -qq
             DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-              make iproute2 procps python3 python3-aiosmtpd php-cli curl ca-certificates valkey-server valkey-tools
+              make iproute2 procps python3 php-cli curl ca-certificates valkey-server valkey-tools
           fi
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: lamppost-tools-musl
+          path: /opt/lamppost-tools
+      # artifacts lose the executable bit; the tests run them as "nobody"
+      - run: chmod 755 /opt/lamppost-tools /opt/lamppost-tools/*
       - name: Functional tests
         run: make test
+        env:
+          LAMPPOST_TOOLS: /opt/lamppost-tools
 
   php-versions:
     # "lamppost php add" enables a package source outside the distribution.
@@ -99,8 +130,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Build tools
         run: sudo apt-get update -qq && sudo apt-get install -y -qq dpkg-dev fuse libfuse2
-      - name: Build the control panel
-        run: cd panel && cargo build --release
+      - name: Build the control panel, the FTP server and the mail catcher
+        run: cd panel && cargo build --release && cd ../tools && cargo build --release
       - name: Build the .deb
         run: make deb
       - name: Build the AppImage
@@ -114,8 +145,43 @@ jobs:
           name: lamppost-deb-appimage
           path: dist/*
 
+  macos:
+    # The macOS port on a real Mac: the Rust programs, the functional tests, then a
+    # real installation from Homebrew that serves a page and phpMyAdmin.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+      - name: Control panel
+        run: cd panel && cargo clippy --release -- -D warnings && cargo test --release
+      - name: FTP server, mail catcher and readers
+        run: cd tools && cargo clippy --release --all-targets -- -D warnings && cargo test --release
+      - name: What the tests need
+        run: brew install bash valkey php
+      - name: Functional tests
+        run: make test
+      - name: Install, start, serve, stop
+        run: |
+          ./install.sh
+          /opt/lamppost/lamppost start apache mariadb
+          curl -fsS http://localhost/dashboard/ | grep -q LAMPPost
+          curl -fsS http://localhost/phpmyadmin/ | grep -qi phpmyadmin
+          /opt/lamppost/lamppost status
+          /opt/lamppost/lamppost stop
+      - name: Logs of a failed start
+        if: failure()
+        run: tail -n 50 /opt/lamppost/apache/logs/error_log /opt/lamppost/php/logs/php-fpm.log /opt/lamppost/mariadb/data/mariadb_error.log || true
+      - name: The macOS download
+        run: make macos
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lamppost-macos
+          path: dist/*macos*
+
   release:
-    needs: [lint, rpm, deb-and-appimage]
+    needs: [lint, rpm, deb-and-appimage, macos]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -130,4 +196,5 @@ jobs:
           files: |
             artifacts/lamppost-rpm/*/*.rpm
             artifacts/lamppost-deb-appimage/*
+            artifacts/lamppost-macos/*
           generate_release_notes: true

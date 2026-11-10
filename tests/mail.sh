@@ -4,9 +4,11 @@
 #
 #   tests/mail.sh
 #
-# Needs python3 with aiosmtpd; the inbox page part also needs php (cli) and
-# curl and is skipped with a notice when they are missing. Nothing outside a
-# temporary folder is touched, and no port below 1024 is used.
+# Needs python3 (its smtplib is the mail client) and the tools built (cargo
+# build --release in tools/, or LAMPPOST_TOOLS=<folder with the binaries>);
+# the inbox page part also needs php (cli) and curl and is skipped with a
+# notice when they are missing. Nothing outside a temporary folder is
+# touched, and no port below 1024 is used.
 set -euo pipefail
 
 if [ "$(id -u)" -eq 0 ]; then
@@ -17,6 +19,8 @@ if [ "$(id -u)" -eq 0 ]; then
 fi
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+TOOLS=${LAMPPOST_TOOLS:-$ROOT/tools/target/release}
+[ -x "$TOOLS/mail-catcher" ] || { echo "tests/mail.sh: $TOOLS/mail-catcher is missing - run: cd tools && cargo build --release" >&2; exit 1; }
 T=$(mktemp -d)
 PREFIX=$T/prefix
 PASSED=0
@@ -42,17 +46,16 @@ free_port() {
     python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'
 }
 
-mkdir -p "$PREFIX"/{mail,mailoutput,mailtodisk,htdocs/dashboard,lib}
-cp "$ROOT/src/mail-catcher" "$ROOT/src/lamppost-mail" "$PREFIX/mail/"
-cp "$ROOT/src/lamppost_power.py" "$PREFIX/lib/"
+mkdir -p "$PREFIX"/{mail,mailoutput,mailtodisk,htdocs/dashboard}
+cp "$TOOLS/mail-catcher" "$TOOLS/lamppost-mail" "$PREFIX/mail/"
 cp "$ROOT/htdocs/dashboard/"*.php "$PREFIX/htdocs/dashboard/"
 sed "s|@PREFIX@|$PREFIX|g" "$ROOT/src/mailtodisk" > "$PREFIX/mailtodisk/mailtodisk"
 chmod 755 "$PREFIX/mail/lamppost-mail" "$PREFIX/mailtodisk/mailtodisk"
-mail() { python3 "$PREFIX/mail/lamppost-mail" --prefix "$PREFIX" "$@"; }
+mail() { "$PREFIX/mail/lamppost-mail" --prefix "$PREFIX" "$@"; }
 
 echo "Mail catcher"
 SMTP=$(free_port)
-python3 "$PREFIX/mail/mail-catcher" --prefix "$PREFIX" --port "$SMTP"
+"$PREFIX/mail/mail-catcher" --prefix "$PREFIX" --port "$SMTP"
 for _ in $(seq 1 50); do [ -f "$PREFIX/mail/mail.pid" ] && break; sleep 0.1; done
 check "the catcher starts and writes its PID file" test -f "$PREFIX/mail/mail.pid"
 
@@ -60,8 +63,10 @@ python3 - "$SMTP" <<'PYEOF'
 import smtplib, sys, time
 from email.message import EmailMessage
 
-def send(message, to):
+def send(message, to, login=False):
     with smtplib.SMTP("127.0.0.1", int(sys.argv[1]), timeout=10) as smtp:
+        if login:  # applications set up with an SMTP user and password
+            smtp.login("app-user", "any password")
         smtp.send_message(message, to_addrs=to)
     time.sleep(1.1)  # the file name has the second of arrival: keep the order
 
@@ -86,7 +91,7 @@ send(rich, ["ada@example.test"])
 latin = EmailMessage()
 latin["From"], latin["To"], latin["Subject"] = "old@example.test", "ada@example.test", "Latin-1"
 latin.set_content("Gruß mit Umlaut: äöü", charset="iso-8859-1")
-send(latin, ["ada@example.test"])
+send(latin, ["ada@example.test"], login=True)
 PYEOF
 printf 'From: php@example.test\nTo: ada@example.test\nSubject: From mailtodisk\n\nSent by PHP mail().\n' \
     | "$PREFIX/mailtodisk/mailtodisk"
@@ -102,14 +107,14 @@ id_of() {  # <subject>: the id of the mail with that subject
 }
 ORDER=$(id_of "Your order"); RICH=$(id_of "Grüße aus Köln – Ünïcödé"); LATIN=$(id_of "Latin-1"); DISK=$(id_of "From mailtodisk")
 ok "list decodes subjects, including non-ASCII ones"
-check "list is for people too" sh -c "python3 '$PREFIX/mail/lamppost-mail' --prefix '$PREFIX' list | grep -q 'Your order'"
-check "show prints the text" sh -c "python3 '$PREFIX/mail/lamppost-mail' --prefix '$PREFIX' show '$ORDER' | grep -q 'order 4711'"
+check "list is for people too" sh -c "'$PREFIX/mail/lamppost-mail' --prefix '$PREFIX' list | grep -q 'Your order'"
+check "show prints the text" sh -c "'$PREFIX/mail/lamppost-mail' --prefix '$PREFIX' show '$ORDER' | grep -q 'order 4711'"
 check "show knows the envelope recipients (Bcc)" \
-    sh -c "python3 '$PREFIX/mail/lamppost-mail' --prefix '$PREFIX' show '$ORDER' --json | grep -q 'hidden-copy@example.test'"
-check "another charset is decoded" sh -c "python3 '$PREFIX/mail/lamppost-mail' --prefix '$PREFIX' show '$LATIN' --text | grep -q 'äöü'"
-check "a mail from mailtodisk is read" sh -c "python3 '$PREFIX/mail/lamppost-mail' --prefix '$PREFIX' show '$DISK' --text | grep -q 'PHP mail()'"
-check "latest is the newest mail" sh -c "python3 '$PREFIX/mail/lamppost-mail' --prefix '$PREFIX' show latest --text | grep -q 'PHP mail()'"
-check "--raw is the file as received" sh -c "python3 '$PREFIX/mail/lamppost-mail' --prefix '$PREFIX' show '$RICH' --raw | grep -q '^X-LAMPPost-Rcpt-To: ada@example.test'"
+    sh -c "'$PREFIX/mail/lamppost-mail' --prefix '$PREFIX' show '$ORDER' --json | grep -q 'hidden-copy@example.test'"
+check "another charset is decoded" sh -c "'$PREFIX/mail/lamppost-mail' --prefix '$PREFIX' show '$LATIN' --text | grep -q 'äöü'"
+check "a mail from mailtodisk is read" sh -c "'$PREFIX/mail/lamppost-mail' --prefix '$PREFIX' show '$DISK' --text | grep -q 'PHP mail()'"
+check "latest is the newest mail" sh -c "'$PREFIX/mail/lamppost-mail' --prefix '$PREFIX' show latest --text | grep -q 'PHP mail()'"
+check "--raw is the file as received" sh -c "'$PREFIX/mail/lamppost-mail' --prefix '$PREFIX' show '$RICH' --raw | grep -q '^X-LAMPPost-Rcpt-To: ada@example.test'"
 HTML=$(mail show "$RICH" --html)
 case "$HTML" in *'src="data:image/png;base64,'*) ok "inline images are embedded" ;; *) fail "inline images are embedded" ;; esac
 case "$HTML" in *http-equiv*) fail "meta refresh is removed" ;; *) ok "meta refresh is removed" ;; esac

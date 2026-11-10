@@ -1,4 +1,5 @@
-//! Plugged in or on battery, read from /sys/class/power_supply (files only).
+//! Plugged in or on battery, read from /sys/class/power_supply (files only),
+//! or on macOS asked from IOKit (a function call, no program started).
 //!
 //! On battery the window, the tray and the background threads look at the
 //! status less often: fewer wake-ups, the same information a few seconds
@@ -32,9 +33,51 @@ pub fn on_battery() -> bool {
         Ok("ac") => return false,
         _ => {}
     }
+    #[cfg(target_os = "macos")]
+    return iokit::on_battery();
+    #[cfg(not(target_os = "macos"))]
     discharging_without_charger(Path::new("/sys/class/power_supply"))
 }
 
+#[cfg(target_os = "macos")]
+mod iokit {
+    use std::ffi::{CStr, c_char, c_void};
+
+    #[link(name = "IOKit", kind = "framework")]
+    unsafe extern "C" {
+        fn IOPSCopyPowerSourcesInfo() -> *const c_void;
+        fn IOPSGetProvidingPowerSourceType(snapshot: *const c_void) -> *const c_void;
+    }
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFRelease(object: *const c_void);
+        fn CFStringGetCString(string: *const c_void, buffer: *mut c_char, size: isize, encoding: u32) -> u8;
+    }
+
+    const UTF8: u32 = 0x0800_0100;
+
+    /// "Battery Power", "AC Power" or "UPS Power": what the Mac runs on.
+    pub fn on_battery() -> bool {
+        // SAFETY: the snapshot is released once; the source type belongs to it
+        // ("Get" rule) and is only read while it lives
+        unsafe {
+            let snapshot = IOPSCopyPowerSourcesInfo();
+            if snapshot.is_null() {
+                return false;
+            }
+            let kind = IOPSGetProvidingPowerSourceType(snapshot);
+            let mut buffer = [0 as c_char; 64];
+            let battery = !kind.is_null()
+                && CFStringGetCString(kind, buffer.as_mut_ptr(), buffer.len() as isize, UTF8) != 0
+                && CStr::from_ptr(buffer.as_ptr()).to_bytes() == b"Battery Power";
+            CFRelease(snapshot);
+            battery
+        }
+    }
+}
+
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn discharging_without_charger(supplies: &Path) -> bool {
     let Ok(entries) = std::fs::read_dir(supplies) else { return false };
     let (mut discharging, mut charger) = (false, false);
@@ -52,6 +95,7 @@ fn discharging_without_charger(supplies: &Path) -> bool {
     discharging && !charger
 }
 
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn read(dir: &Path, name: &str) -> String {
     std::fs::read_to_string(dir.join(name)).map(|s| s.trim().to_string()).unwrap_or_default()
 }

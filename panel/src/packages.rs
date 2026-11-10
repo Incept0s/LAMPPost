@@ -2,7 +2,8 @@
 //!
 //! LAMPPost runs the distribution's packages, so "updating Apache" means
 //! updating the httpd (or apache2) package. Checking works as your user;
-//! installing goes through pkexec and asks for your password once.
+//! installing goes through pkexec and asks for your password once. On macOS
+//! the packages are Homebrew's formulae, and Homebrew needs no password.
 use std::process::Command;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -11,6 +12,8 @@ pub enum Distro {
     Rpm,
     /// Debian, Ubuntu, Mint: dpkg + apt
     Deb,
+    /// macOS: Homebrew
+    Brew,
     Unknown,
 }
 
@@ -18,7 +21,9 @@ pub enum Distro {
 pub fn distro() -> Distro {
     static DISTRO: std::sync::OnceLock<Distro> = std::sync::OnceLock::new();
     *DISTRO.get_or_init(|| {
-        if crate::settings::which("rpm").is_some() {
+        if cfg!(target_os = "macos") {
+            Distro::Brew
+        } else if crate::settings::which("rpm").is_some() {
             Distro::Rpm
         } else if crate::settings::which("dpkg-query").is_some() {
             Distro::Deb
@@ -30,6 +35,30 @@ pub fn distro() -> Distro {
 
 fn package_manager() -> &'static str {
     if crate::settings::which("dnf5").is_some() { "dnf5" } else { "dnf" }
+}
+
+/// What installs the packages, for messages: "dnf", "apt" or "Homebrew".
+pub fn manager_name() -> &'static str {
+    match distro() {
+        Distro::Deb => "apt",
+        Distro::Brew => "Homebrew",
+        _ => "dnf",
+    }
+}
+
+/// Homebrew's folder: /opt/homebrew on Apple silicon, /usr/local on Intel Macs.
+pub fn brew_prefix() -> &'static str {
+    static PREFIX: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+    PREFIX.get_or_init(|| {
+        ["/opt/homebrew", "/usr/local"]
+            .into_iter()
+            .find(|dir| std::path::Path::new(dir).join("bin/brew").exists())
+            .unwrap_or("/opt/homebrew")
+    })
+}
+
+fn brew() -> String {
+    format!("{}/bin/brew", brew_prefix())
 }
 
 /// (title, module key, main package, all packages)
@@ -50,10 +79,6 @@ const RPM_COMPONENTS: &[Component] = &[
                 packages: &["phpMyAdmin"] },
     Component { title: "MariaDB", key: Some("mariadb"), main: "mariadb-server",
                 packages: &["mariadb-server", "mariadb"] },
-    Component { title: "FTP server (pyftpdlib)", key: Some("ftp"), main: "python3-pyftpdlib",
-                packages: &["python3-pyftpdlib"] },
-    Component { title: "Mail catcher (aiosmtpd)", key: Some("mail"), main: "python3-aiosmtpd",
-                packages: &["python3-aiosmtpd"] },
     Component { title: "Tomcat", key: Some("tomcat"), main: "tomcat",
                 packages: &["tomcat", "tomcat-webapps", "tomcat-admin-webapps"] },
 ];
@@ -68,17 +93,25 @@ const DEB_COMPONENTS: &[Component] = &[
                 packages: &["phpmyadmin"] },
     Component { title: "MariaDB", key: Some("mariadb"), main: "mariadb-server",
                 packages: &["mariadb-server", "mariadb-client"] },
-    Component { title: "FTP server (pyftpdlib)", key: Some("ftp"), main: "python3-pyftpdlib",
-                packages: &["python3-pyftpdlib"] },
-    Component { title: "Mail catcher (aiosmtpd)", key: Some("mail"), main: "python3-aiosmtpd",
-                packages: &["python3-aiosmtpd"] },
     Component { title: "Tomcat", key: Some("tomcat"), main: "tomcat10",
                 packages: &["tomcat10", "tomcat10-admin"] },
+];
+
+// The FTP server and the mail catcher are LAMPPost's own programs (tools/),
+// so they are no component of any distribution: an update of LAMPPost
+// brings them up to date.
+const BREW_COMPONENTS: &[Component] = &[
+    Component { title: "Apache HTTP Server", key: Some("apache"), main: "httpd", packages: &["httpd"] },
+    Component { title: "PHP", key: Some("apache"), main: "php", packages: &["php"] },
+    Component { title: "phpMyAdmin", key: Some("apache"), main: "phpmyadmin", packages: &["phpmyadmin"] },
+    Component { title: "MariaDB", key: Some("mariadb"), main: "mariadb", packages: &["mariadb"] },
+    Component { title: "Tomcat", key: Some("tomcat"), main: "tomcat", packages: &["tomcat", "openjdk"] },
 ];
 
 pub fn components() -> &'static [Component] {
     match distro() {
         Distro::Deb => DEB_COMPONENTS,
+        Distro::Brew => BREW_COMPONENTS,
         _ => RPM_COMPONENTS,
     }
 }
@@ -109,6 +142,9 @@ fn parse_pairs(text: &str) -> Vec<(String, String)> {
 /// Installed version of every package LAMPPost cares about.
 pub fn installed() -> Vec<(String, String)> {
     let packages = all_packages();
+    if distro() == Distro::Brew {
+        return brew_installed(&packages);
+    }
     let output = match distro() {
         Distro::Deb => Command::new("dpkg-query")
             .args(["-W", "-f", "${Package} ${Version}\n"])
@@ -124,6 +160,21 @@ pub fn installed() -> Vec<(String, String)> {
         .unwrap_or_default()
 }
 
+/// Homebrew links every installed formula as opt/<name> ->
+/// ../Cellar/<name>/<version>[_<revision>]: the version without running brew.
+fn brew_installed(packages: &[&str]) -> Vec<(String, String)> {
+    let opt = std::path::Path::new(brew_prefix()).join("opt");
+    packages
+        .iter()
+        .filter_map(|name| {
+            let target = std::fs::read_link(opt.join(name)).ok()?;
+            let version = target.file_name()?.to_string_lossy().to_string();
+            let version = version.split_once('_').map_or(version.as_str(), |(v, _)| v).to_string();
+            Some((name.to_string(), version))
+        })
+        .collect()
+}
+
 /// "Apache 2.4.68 · PHP 8.5.10" per module, for the line under its name.
 pub fn module_versions() -> Vec<(String, String)> {
     let have = installed();
@@ -135,8 +186,6 @@ pub fn module_versions() -> Vec<(String, String)> {
         let (Some(key), Some(version)) = (component.key, short(component.main)) else { continue };
         let name = match component.title {
             "Apache HTTP Server" => "Apache",
-            "FTP server (pyftpdlib)" => "pyftpdlib",
-            "Mail catcher (aiosmtpd)" => "aiosmtpd",
             other => other,
         };
         let text = format!("{name} {version}");
@@ -155,6 +204,20 @@ pub fn module_versions() -> Vec<(String, String)> {
 pub fn check_command(refresh: bool) -> (String, Vec<String>) {
     let packages = all_packages();
     match distro() {
+        Distro::Brew => {
+            // only installed formulae: brew refuses the whole list otherwise
+            let mut args: Vec<String> = vec![
+                "-c".into(),
+                if refresh {
+                    r#""$0" update --quiet >/dev/null 2>&1; exec "$0" outdated --verbose "$@""#.into()
+                } else {
+                    r#"exec "$0" outdated --verbose "$@""#.into()
+                },
+                brew(),
+            ];
+            args.extend(installed().into_iter().map(|(name, _)| name));
+            ("/bin/sh".to_string(), args)
+        }
         Distro::Deb => {
             // apt has no "only these packages" query, so we filter afterwards
             let _ = (refresh, &packages);
@@ -179,6 +242,15 @@ pub fn check_command(refresh: bool) -> (String, Vec<String>) {
 pub fn parse_upgrades(output: &str) -> Vec<(String, String)> {
     let wanted = all_packages();
     match distro() {
+        // "httpd (2.4.61) < 2.4.62"
+        Distro::Brew => output
+            .lines()
+            .filter_map(|line| {
+                let name = line.split_whitespace().next()?;
+                let version = line.split_whitespace().last()?;
+                (wanted.contains(&name) && line.contains('(')).then(|| (name.to_string(), version.to_string()))
+            })
+            .collect(),
         Distro::Deb => output
             .lines()
             .filter_map(|line| {
@@ -198,6 +270,11 @@ pub fn parse_upgrades(output: &str) -> Vec<(String, String)> {
 /// The command that installs the updates - this one needs the password.
 pub fn install_command(packages: &[String]) -> (String, Vec<String>) {
     match distro() {
+        Distro::Brew => {
+            let mut args = vec!["upgrade".to_string()];
+            args.extend(packages.iter().cloned());
+            (brew(), args)
+        }
         Distro::Deb => {
             let mut args = vec!["apt-get".to_string(), "install".into(), "-y".into(),
                                 "--only-upgrade".into()];
@@ -215,6 +292,14 @@ pub fn install_command(packages: &[String]) -> (String, Vec<String>) {
 /// Programs that must exist for the modules to start. Distributions put them
 /// in different places, so each entry lists the candidates.
 pub fn required_programs() -> Vec<(&'static str, Vec<&'static str>)> {
+    if distro() == Distro::Brew {
+        return vec![
+            ("Apache", vec!["/opt/homebrew/opt/httpd/bin/httpd", "/usr/local/opt/httpd/bin/httpd"]),
+            ("PHP-FPM", vec!["/opt/homebrew/opt/php/sbin/php-fpm", "/usr/local/opt/php/sbin/php-fpm"]),
+            ("MariaDB", vec!["/opt/homebrew/opt/mariadb/bin/mariadbd", "/usr/local/opt/mariadb/bin/mariadbd"]),
+            ("Java (for Tomcat)", vec!["/opt/homebrew/opt/openjdk/bin/java", "/usr/local/opt/openjdk/bin/java"]),
+        ];
+    }
     vec![
         ("Apache", vec!["/usr/bin/httpd", "/usr/sbin/httpd", "/usr/sbin/apache2"]),
         ("PHP-FPM", vec!["/usr/bin/php-fpm", "/usr/sbin/php-fpm"]),

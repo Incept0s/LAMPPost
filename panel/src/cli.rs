@@ -61,12 +61,15 @@ pub fn detached(program: &str, args: &[&str]) -> bool {
         .is_ok()
 }
 
+/// The desktop's "open this": xdg-open, or open on macOS.
+pub const OPENER: &str = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+
 pub fn open_url(url: &str) -> bool {
-    detached("xdg-open", &[url])
+    detached(OPENER, &[url])
 }
 
 pub fn open_path(target: &std::path::Path) -> bool {
-    detached("xdg-open", &[&target.to_string_lossy()])
+    detached(OPENER, &[&target.to_string_lossy()])
 }
 
 pub fn open_in_editor(editor: &str, target: &std::path::Path) -> bool {
@@ -80,6 +83,9 @@ pub fn open_in_editor(editor: &str, target: &std::path::Path) -> bool {
 
 pub fn open_terminal(dir: &std::path::Path) -> bool {
     let dir = dir.to_string_lossy().to_string();
+    if cfg!(target_os = "macos") {
+        return detached("open", &["-a", "Terminal", &dir]);
+    }
     let candidates: [(&str, Vec<String>); 4] = [
         ("ptyxis", vec!["--new-window".into(), "--working-directory".into(), dir.clone()]),
         ("gnome-terminal", vec![format!("--working-directory={dir}")]),
@@ -108,6 +114,9 @@ pub fn open_terminal_running(command: &[String]) -> bool {
         "lamppost".to_string(),
     ];
     script.extend(command.iter().cloned());
+    if cfg!(target_os = "macos") {
+        return open_terminal_macos(&script);
+    }
     let candidates: [(&str, &[&str]); 6] = [
         ("ptyxis", &["--new-window", "--"]),
         ("kgx", &["--"]),
@@ -126,6 +135,26 @@ pub fn open_terminal_running(command: &[String]) -> bool {
         }
     }
     false
+}
+
+/// macOS: Terminal runs a ".command" file it is given, without asking for
+/// permission to be controlled - the file removes itself first thing.
+fn open_terminal_macos(script: &[String]) -> bool {
+    let quote = |word: &String| format!("'{}'", word.replace('\'', r"'\''"));
+    let file = std::env::temp_dir().join(format!(
+        "lamppost-{}-{}.command",
+        std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)
+    ));
+    let text = format!(
+        "#!/bin/bash\nrm -f \"$0\"\nexec {}\n",
+        script.iter().map(quote).collect::<Vec<_>>().join(" ")
+    );
+    let written = std::fs::write(&file, text).and_then(|_| {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o700))
+    });
+    written.is_ok() && detached("open", &["-a", "Terminal", &file.to_string_lossy()])
 }
 
 /// Newest file matching a pattern that may contain "*".

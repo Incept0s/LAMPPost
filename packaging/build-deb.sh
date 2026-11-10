@@ -18,7 +18,8 @@ command -v dpkg-deb >/dev/null || { echo "dpkg-deb is missing - run this on Debi
 ARCH=$(dpkg --print-architecture)
 
 PANEL=${CARGO_TARGET_DIR:-$ROOT/panel/target}/release/lamppost-control
-if [ ! -x "$PANEL" ]; then
+TOOLS=${CARGO_TARGET_DIR:-$ROOT/tools/target}/release
+if [ ! -x "$PANEL" ] || [ ! -x "$TOOLS/lamppost-ftpd" ]; then
     command -v cargo >/dev/null || { echo "no control panel binary and no cargo to build one" >&2; exit 1; }
     # Debian's own cargo can be older than the dependencies need; rustup works
     have=$(rustc --version | awk '{print $2}')
@@ -28,8 +29,9 @@ if [ ! -x "$PANEL" ]; then
         echo "Install a current toolchain: https://rustup.rs" >&2
         exit 1
     fi
-    echo "==> building the control panel"
+    echo "==> building the control panel, the FTP server and the mail catcher"
     (cd "$ROOT/panel" && cargo build --release)
+    (cd "$ROOT/tools" && cargo build --release)
 fi
 
 echo "==> assembling the package"
@@ -39,11 +41,14 @@ install -d "$STAGE/DEBIAN" "$STAGE/usr/share/lamppost" "$STAGE/usr/bin" \
 cp -a "$ROOT"/{src,templates,htdocs,assets,install.sh,uninstall.sh,README.md,LICENSE,THIRD-PARTY.md} \
       "$STAGE/usr/share/lamppost/"
 install -Dm755 "$PANEL" "$STAGE/usr/share/lamppost/panel/lamppost-control"
+for tool in lamppost-ftpd mail-catcher lamppost-mail lamppost-logs; do
+    install -Dm755 "$TOOLS/$tool" "$STAGE/usr/share/lamppost/tools/$tool"
+done
 install -Dm755 "$ROOT/packaging/lamppost-setup" "$STAGE/usr/bin/lamppost-setup"
 install -Dm644 "$ROOT/packaging/50-lamppost.conf" "$STAGE/etc/sysctl.d/50-lamppost.conf"
 install -Dm644 "$ROOT/assets/lamppost.svg" "$STAGE/usr/share/icons/hicolor/scalable/apps/lamppost.svg"
 install -Dm644 "$ROOT/LICENSE" "$STAGE/usr/share/doc/lamppost/copyright"
-# licence notices of the crates compiled into the panel
+# licence notices of the crates compiled into the panel and the tools
 python3 "$ROOT/packaging/third-party-licenses.py" "$STAGE/usr/share/doc/lamppost/THIRD-PARTY-LICENSES.txt"
 
 SIZE=$(du -ks "$STAGE" | cut -f1)
@@ -56,8 +61,8 @@ Architecture: $ARCH
 Maintainer: Incept0s <noreply@users.noreply.github.com>
 Installed-Size: $SIZE
 Depends: apache2, php-fpm, php-cli, php-mysql, php-gd, php-mbstring, php-intl,
- php-xml, php-zip, mariadb-server, mariadb-client, python3-pyftpdlib,
- python3-aiosmtpd, openssl, iproute2, pkexec | policykit-1, libc6
+ php-xml, php-zip, mariadb-server, mariadb-client, openssl, iproute2,
+ pkexec | policykit-1, libc6
 Recommends: phpmyadmin, tomcat10, tomcat10-admin
 Homepage: https://github.com/Incept0s/lamppost
 Description: XAMPP-style local web stack built on your distribution's packages
@@ -65,9 +70,11 @@ Description: XAMPP-style local web stack built on your distribution's packages
  Stop buttons for Apache, MariaDB, an FTP server, a mail catcher and Tomcat,
  plus an htdocs folder for your PHP files and the familiar XAMPP layout.
  .
- Unlike XAMPP it ships no servers of its own. It starts your distribution's
- packages with its own configuration in /opt/lamppost, so your local server is
- always the up-to-date, security-patched software from your distribution.
+ Unlike XAMPP it ships no Apache, PHP, MariaDB or Tomcat of its own. It starts
+ your distribution's packages with its own configuration in /opt/lamppost, so
+ your local server is always the up-to-date, security-patched software from
+ your distribution. Only the small FTP server and the mail catcher are
+ LAMPPost's own (Rust programs, listening on this computer only).
  Every module runs as your own user, so starting and stopping needs no
  password.
  .

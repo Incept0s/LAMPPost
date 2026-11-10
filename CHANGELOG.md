@@ -7,6 +7,13 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+* **macOS** (13 and newer, Apple silicon and Intel), with Homebrew in the
+  distribution's place: `./install.sh` installs Homebrew's httpd, php,
+  phpmyadmin, mariadb and tomcat and needs `sudo` once, for `/opt/lamppost`.
+  The control panel is `~/Applications/LAMPPost.app` with a menu bar icon;
+  updates, Services and more PHP versions use Homebrew. In
+  lamppost-db, MySQL is Homebrew's mysql@8.4 on macOS instead of a container.
+  `make macos` builds the download, and CI installs and runs it on a Mac.
 * **Mail inbox** in the web dashboard (`http://localhost/dashboard/mail.php`,
   the Mail Catcher's Admin button): the caught mails with sender, subject and
   date; each one as HTML, plain text or source; attachment download; delete
@@ -48,6 +55,17 @@ All notable changes to this project are documented here. The format follows
   are sent, read and deleted through the tool and the page, and it is stopped.
 
 ### Changed
+* **The FTP server, the mail catcher, `lamppost mail` and `lamppost logs` are
+  Rust programs** (`tools/`) instead of Python scripts: no Python, pyftpdlib
+  or aiosmtpd any more (and no pip environment on macOS - an update removes
+  `/opt/lamppost/python`). Same places in `/opt/lamppost`, same options, same
+  output and log format, so nothing else changes. Packages ship them
+  prebuilt; `./install.sh` builds them with cargo, like the control panel.
+* The mail catcher accepts any SMTP login (AUTH PLAIN and LOGIN), so an
+  application set up with an SMTP user and password sends its mail to it
+  unchanged.
+* A text attachment in UTF-8 is downloaded as it was sent; the Python reader
+  garbled some of them.
 * Logs no longer opens the file in your editor first; the viewer's "Open in
   editor" does. An app's Logs no longer opens a terminal.
 * On Debian and Ubuntu, "the distribution's PHP" is the version the
@@ -56,6 +74,11 @@ All notable changes to this project are documented here. The format follows
   missing or the port setting cannot be written (containers).
 * The Mail Catcher's Admin button opens the inbox; while Apache is stopped it
   opens the folder, as before.
+
+### Fixed
+* The tray icon could be missing after logging in: it started before GNOME's
+  AppIndicator extension was ready and gave up. It now tries again every 2 s
+  for a minute.
 
 ### Security
 * A mail's HTML is shown in a sandboxed frame without scripts, under a

@@ -102,6 +102,10 @@ fn run(program: &str, args: &[&str]) -> String {
 /// (which also works on KDE and others). Toolkit detection is unreliable on
 /// Wayland - it reports "light" while the desktop is dark.
 pub fn system_is_dark() -> bool {
+    if cfg!(target_os = "macos") {
+        // "Dark" while dark; light mode has no value at all
+        return run("defaults", &["read", "-g", "AppleInterfaceStyle"]).contains("Dark");
+    }
     let gnome = run("gsettings", &["get", "org.gnome.desktop.interface", "color-scheme"]);
     if gnome.contains("prefer-dark") {
         return true;
@@ -129,6 +133,7 @@ pub fn watch_system_scheme(on_change: impl Fn() + Send + 'static) {
         command
             .args(["monitor", "org.gnome.desktop.interface", "color-scheme"])
             .stdout(std::process::Stdio::piped());
+        #[cfg(target_os = "linux")]
         unsafe {
             // the watcher dies with us, even if we are killed outright
             use std::os::unix::process::CommandExt;

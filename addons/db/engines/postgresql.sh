@@ -22,11 +22,16 @@ ENGINE_KIND=native
 ENGINE_BASE_PORT=5432
 ENGINE_ADMIN="adminer"
 ENGINE_PHP_EXT="pgsql"
-if [ "$LAMPPOST_FAMILY" = deb ]; then ENGINE_PHP_PACKAGE="php-pgsql"; else ENGINE_PHP_PACKAGE="php-pgsql"; fi
+# (Homebrew's php has it built in)
+if [ "$LAMPPOST_FAMILY" = brew ]; then ENGINE_PHP_PACKAGE="php"; else ENGINE_PHP_PACKAGE="php-pgsql"; fi
 PG_SUPERUSER=postgres
 
 engine_packages() {
-    if [ "$LAMPPOST_FAMILY" = deb ]; then echo "postgresql"; else echo "postgresql-server postgresql"; fi
+    case "$LAMPPOST_FAMILY" in
+        brew) echo "postgresql@18" ;;
+        deb)  echo "postgresql" ;;
+        *)    echo "postgresql-server postgresql" ;;
+    esac
 }
 
 engine_available() {

@@ -278,7 +278,7 @@ impl App {
                 if let Some(url) = output.lines().map(str::trim).find(|l| l.starts_with("http")) {
                     self.log(&source, format!("Opening {url}"));
                     if !cli::open_url(url) {
-                        self.error(&source, "Could not open it - is xdg-open installed?");
+                        self.error(&source, format!("Could not open it - is {} installed?", crate::cli::OPENER));
                     }
                 }
                 return;

@@ -4,8 +4,9 @@
 #
 #     packaging/build-appimage.sh [version]
 #
-# The AppImage contains the control panel and the setup files. The servers
-# themselves still come from your distribution, so the first run needs:
+# The AppImage contains the control panel, LAMPPost's FTP server and mail
+# catcher, and the setup files. Apache, PHP, MariaDB and Tomcat still come
+# from your distribution, so the first run needs:
 #
 #     ./LAMPPost-x86_64.AppImage --setup
 set -euo pipefail
@@ -17,10 +18,12 @@ APPDIR=$ROOT/build/LAMPPost.AppDir
 ARCH=$(uname -m)
 
 PANEL=$ROOT/panel/target/release/lamppost-control
-if [ ! -x "$PANEL" ]; then
+TOOLS=$ROOT/tools/target/release
+if [ ! -x "$PANEL" ] || [ ! -x "$TOOLS/lamppost-ftpd" ]; then
     command -v cargo >/dev/null || { echo "no control panel binary and no cargo to build one" >&2; exit 1; }
-    echo "==> building the control panel"
+    echo "==> building the control panel, the FTP server and the mail catcher"
     (cd "$ROOT/panel" && cargo build --release)
+    (cd "$ROOT/tools" && cargo build --release)
 fi
 
 echo "==> assembling the AppDir"
@@ -31,6 +34,10 @@ install -m755 "$PANEL" "$APPDIR/usr/bin/lamppost-control"
 # "--setup" runs install.sh from usr/share/lamppost, which installs the panel
 # from panel/ - the same place the RPM and DEB put it (squashfs stores it once)
 install -Dm755 "$PANEL" "$APPDIR/usr/share/lamppost/panel/lamppost-control"
+# install.sh takes LAMPPost's servers and readers from tools/ the same way
+for tool in lamppost-ftpd mail-catcher lamppost-mail lamppost-logs; do
+    install -Dm755 "$TOOLS/$tool" "$APPDIR/usr/share/lamppost/tools/$tool"
+done
 cp -a "$ROOT"/{src,templates,htdocs,assets,install.sh,uninstall.sh,README.md,LICENSE,THIRD-PARTY.md} \
       "$APPDIR/usr/share/lamppost/"
 install -m644 "$ROOT/assets/lamppost.svg" "$APPDIR/lamppost.svg"

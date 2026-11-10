@@ -1,9 +1,13 @@
-//! The tray icon (StatusNotifierItem), shown by GNOME's AppIndicator
-//! extension and natively by KDE and others.
+//! The tray icon: a StatusNotifierItem on Linux, shown by GNOME's
+//! AppIndicator extension and natively by KDE and others, and the menu bar
+//! icon on macOS (tray_macos.rs). Both show the menu described here.
+#[cfg(not(target_os = "macos"))]
 use crossbeam_channel::Sender;
+#[cfg(not(target_os = "macos"))]
 use ksni::TrayMethods;
 
 /// What the tray icon asks for. Handled by the tray process itself.
+#[derive(Clone)]
 pub enum Cmd {
     Show,
     Toggle(String),
@@ -14,6 +18,7 @@ pub enum Cmd {
     /// the window started or stopped something: look at the modules now
     Refresh,
     /// the desktop has no tray (no D-Bus session, no StatusNotifier host)
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     Unavailable,
 }
 
@@ -24,16 +29,58 @@ pub struct State {
 }
 
 impl State {
-    fn running_names(&self) -> Vec<&str> {
+    pub fn running_names(&self) -> Vec<&str> {
         self.modules.iter().filter(|(_, _, r, _)| *r).map(|(_, n, _, _)| n.as_str()).collect()
+    }
+
+    pub fn tool_tip(&self) -> String {
+        let running = self.running_names();
+        if running.is_empty() {
+            "All modules stopped".into()
+        } else {
+            format!("Running: {}", running.join(", "))
+        }
     }
 }
 
+/// One line of the tray menu.
+pub enum Entry {
+    Item { label: String, enabled: bool, cmd: Cmd },
+    Separator,
+}
+
+fn item(label: impl Into<String>, cmd: Cmd) -> Entry {
+    Entry::Item { label: label.into(), enabled: true, cmd }
+}
+
+/// The menu for this state.
+pub fn entries(state: &State) -> Vec<Entry> {
+    let mut entries = vec![item("Open Control Panel", Cmd::Show), Entry::Separator];
+    for (key, name, running, busy) in &state.modules {
+        entries.push(Entry::Item {
+            label: format!("{} {}", if *running { "Stop" } else { "Start" }, name),
+            enabled: !*busy,
+            cmd: Cmd::Toggle(key.clone()),
+        });
+    }
+    entries.push(Entry::Separator);
+    entries.push(item("Start Apache + MariaDB", Cmd::StartWeb));
+    entries.push(item("Stop all", Cmd::StopAll));
+    entries.push(Entry::Separator);
+    entries.push(item("Open dashboard", Cmd::OpenUrl("http://localhost/".into())));
+    entries.push(item("Open phpMyAdmin", Cmd::OpenUrl("http://localhost/phpmyadmin/".into())));
+    entries.push(Entry::Separator);
+    entries.push(item("Quit", Cmd::Quit));
+    entries
+}
+
+#[cfg(not(target_os = "macos"))]
 pub struct Tray {
     state: State,
     tx: Sender<Cmd>,
 }
 
+#[cfg(not(target_os = "macos"))]
 fn pixmap(bytes: &[u8]) -> ksni::Icon {
     // ksni wants ARGB32 in network byte order; the file is plain RGBA
     let mut data = Vec::with_capacity(bytes.len());
@@ -43,6 +90,7 @@ fn pixmap(bytes: &[u8]) -> ksni::Icon {
     ksni::Icon { width: 64, height: 64, data }
 }
 
+#[cfg(not(target_os = "macos"))]
 impl ksni::Tray for Tray {
     fn id(&self) -> String {
         "lamppost".into()
@@ -70,16 +118,7 @@ impl ksni::Tray for Tray {
     }
 
     fn tool_tip(&self) -> ksni::ToolTip {
-        let running = self.state.running_names();
-        ksni::ToolTip {
-            title: "LAMPPost".into(),
-            description: if running.is_empty() {
-                "All modules stopped".into()
-            } else {
-                format!("Running: {}", running.join(", "))
-            },
-            ..Default::default()
-        }
+        ksni::ToolTip { title: "LAMPPost".into(), description: self.state.tool_tip(), ..Default::default() }
     }
 
     fn activate(&mut self, _x: i32, _y: i32) {
@@ -88,84 +127,26 @@ impl ksni::Tray for Tray {
 
     fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
         use ksni::menu::*;
-        let mut items: Vec<ksni::MenuItem<Self>> = vec![
-            StandardItem {
-                label: "Open Control Panel".into(),
-                activate: Box::new(|t: &mut Self| {
-                    let _ = t.tx.send(Cmd::Show);
-                }),
-                ..Default::default()
-            }
-            .into(),
-            MenuItem::Separator,
-        ];
-        for (key, name, running, busy) in &self.state.modules {
-            let key = key.clone();
-            items.push(
-                StandardItem {
-                    label: format!("{} {}", if *running { "Stop" } else { "Start" }, name),
-                    enabled: !*busy,
+        entries(&self.state)
+            .into_iter()
+            .map(|entry| match entry {
+                Entry::Separator => MenuItem::Separator,
+                Entry::Item { label, enabled, cmd } => StandardItem {
+                    label,
+                    enabled,
                     activate: Box::new(move |t: &mut Self| {
-                        let _ = t.tx.send(Cmd::Toggle(key.clone()));
+                        let _ = t.tx.send(cmd.clone());
                     }),
                     ..Default::default()
                 }
                 .into(),
-            );
-        }
-        items.push(MenuItem::Separator);
-        items.push(
-            StandardItem {
-                label: "Start Apache + MariaDB".into(),
-                activate: Box::new(|t: &mut Self| {
-                    let _ = t.tx.send(Cmd::StartWeb);
-                }),
-                ..Default::default()
-            }
-            .into(),
-        );
-        items.push(
-            StandardItem {
-                label: "Stop all".into(),
-                activate: Box::new(|t: &mut Self| {
-                    let _ = t.tx.send(Cmd::StopAll);
-                }),
-                ..Default::default()
-            }
-            .into(),
-        );
-        items.push(MenuItem::Separator);
-        for (label, url) in [
-            ("Open dashboard", "http://localhost/"),
-            ("Open phpMyAdmin", "http://localhost/phpmyadmin/"),
-        ] {
-            items.push(
-                StandardItem {
-                    label: label.into(),
-                    activate: Box::new(move |t: &mut Self| {
-                        let _ = t.tx.send(Cmd::OpenUrl(url.to_string()));
-                    }),
-                    ..Default::default()
-                }
-                .into(),
-            );
-        }
-        items.push(MenuItem::Separator);
-        items.push(
-            StandardItem {
-                label: "Quit".into(),
-                activate: Box::new(|t: &mut Self| {
-                    let _ = t.tx.send(Cmd::Quit);
-                }),
-                ..Default::default()
-            }
-            .into(),
-        );
-        items
+            })
+            .collect()
     }
 }
 
 /// Start the tray on its own thread; returns the channel to update its state.
+#[cfg(not(target_os = "macos"))]
 pub fn spawn(tx: Sender<Cmd>) -> tokio::sync::mpsc::UnboundedSender<State> {
     let (state_tx, mut state_rx) = tokio::sync::mpsc::unbounded_channel::<State>();
     let failed = tx.clone();
@@ -177,15 +158,27 @@ pub fn spawn(tx: Sender<Cmd>) -> tokio::sync::mpsc::UnboundedSender<State> {
                 Err(e) => return eprintln!("lamppost: no tray ({e})"),
             };
             runtime.block_on(async move {
-                let handle = match (Tray { state: State::default(), tx }).spawn().await {
-                    Ok(handle) => handle,
-                    Err(e) => {
-                        eprintln!("lamppost: tray icon unavailable ({e}) - is the AppIndicator extension enabled?");
-                        // without an icon there is nothing to click, so do not
-                        // stay behind as a process nobody can reach - but leave
-                        // an open window alone, it works without the tray
-                        let _ = failed.send(Cmd::Unavailable);
-                        return;
+                // at login the tray can start before the desktop's tray host
+                // (GNOME's AppIndicator extension) is up: a missing watcher or
+                // host is retried for a minute, a missing D-Bus session is not
+                const RETRIES: u32 = 30;
+                const RETRY_DELAY: std::time::Duration = std::time::Duration::from_secs(2);
+                let mut retries = 0;
+                let handle = loop {
+                    match (Tray { state: State::default(), tx: tx.clone() }).spawn().await {
+                        Ok(handle) => break handle,
+                        Err(ksni::Error::Watcher(_) | ksni::Error::WontShow) if retries < RETRIES => {
+                            retries += 1;
+                            tokio::time::sleep(RETRY_DELAY).await;
+                        }
+                        Err(e) => {
+                            eprintln!("lamppost: tray icon unavailable ({e}) - is the AppIndicator extension enabled?");
+                            // without an icon there is nothing to click, so do not
+                            // stay behind as a process nobody can reach - but leave
+                            // an open window alone, it works without the tray
+                            let _ = failed.send(Cmd::Unavailable);
+                            return;
+                        }
                     }
                 };
                 while let Some(state) = state_rx.recv().await {

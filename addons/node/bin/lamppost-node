@@ -15,7 +15,7 @@
 #   lamppost app remove <name>                  unregister; the project is not touched
 #
 #   lamppost app nodes [--installed]            Node.js versions: installed, available (INI)
-#   lamppost app node-install <distro-24|26|v26.1.0>  from the distribution or nodejs.org
+#   lamppost app node-install <distro-24|26|v26.1.0>  from the distribution (Homebrew) or nodejs.org
 #   lamppost app node-remove <v26.1.0>          a nodejs.org version no app uses
 #   lamppost app default-node [<id>]            show or change the default Node.js
 #   lamppost app use-node <name> <id|default>   one app's Node.js ("default": follow it)
@@ -50,7 +50,9 @@ usage() {
     exit 2
 }
 
-package_tool() { if [ "$LAMPPOST_FAMILY" = deb ]; then echo apt; else echo dnf; fi; }
+# the packages with node and npm ("node" has both on Homebrew)
+node_packages() { if [ "$LAMPPOST_FAMILY" = brew ]; then echo node; else echo "nodejs npm"; fi; }
+npm_packages() { if [ "$LAMPPOST_FAMILY" = brew ]; then echo node; else echo npm; fi; }
 
 use_app() {  # <name>: NAME, DIR, INI, PORT, APP_PATH, COMMAND
     NAME=$1 DIR=$ROOT/$1 INI=$ROOT/$1/instance.ini
@@ -89,7 +91,7 @@ app_node() {  # an app's own choice, or else the default
 }
 
 node_missing() {
-    lp_err "Node.js is not installed. Install it with: sudo $(package_tool) install nodejs npm"
+    lp_err "Node.js is not installed. Install it with: $(lp_install_hint "$(node_packages)")"
 }
 
 version_ge() {  # <a> <b>: a >= b, both dotted
@@ -178,7 +180,7 @@ app_start() {
     mkdir -p "$DIR/logs" "$DIR/run"
     lp_rotate_log "$DIR/logs/app.log"
     printf '\n--- %s: %s\n' "$(date '+%F %T')" "$COMMAND" >> "$DIR/logs/app.log"
-    PORT=$PORT PATH="$(dirname "$node"):$PATH" setsid bash -c 'cd "$2" || exit 1; eval "$3"; exit $?' \
+    PORT=$PORT PATH="$(dirname "$node"):$PATH" "${DETACH[@]}" bash -c 'cd "$2" || exit 1; eval "$3"; exit $?' \
         lamppost-app "$DIR" "$APP_PATH" "$COMMAND" </dev/null >>"$DIR/logs/app.log" 2>&1 &
     local pid=$!
     echo "$pid" > "$DIR/run/app.pid"
@@ -202,7 +204,7 @@ app_stop() {
     pid=$(app_pid) || return 0
     kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid"
     for _ in $(seq 1 50); do   # 10 s
-        [ -d "/proc/$pid" ] || { rm -f "$DIR/run/app.pid"; return 0; }
+        pid_alive "$pid" || { rm -f "$DIR/run/app.pid"; return 0; }
         sleep 0.2
     done
     kill -KILL -- "-$pid" 2>/dev/null
@@ -364,7 +366,7 @@ cmd_node() {  # the default Node.js (and its npm) apps run with
     echo "version = $([ -x "$node" ] && "$node" --version 2>/dev/null | tr -d v)"
     echo "npm = $npm"
     echo "npm_version = $([ -x "$npm" ] && PATH="$(dirname "$node"):$PATH" "$npm" --version 2>/dev/null)"
-    echo "install = sudo $(package_tool) install nodejs npm"
+    echo "install = $(lp_install_hint "$(node_packages)")"
     echo "next_port = $(lp_next_port "$BASE_PORT")"
 }
 
@@ -413,7 +415,7 @@ cmd_install() {
     [ -f "$APP_PATH/package.json" ] || { lp_err "$APP_PATH has no package.json"; exit 1; }
     node=$(app_node)
     [ -x "$node" ] || { node_missing; exit 3; }
-    [ -x "$(dirname "$node")/npm" ] || { lp_err "there is no npm next to $node - install npm (sudo $(package_tool) install npm)"; exit 3; }
+    [ -x "$(dirname "$node")/npm" ] || { lp_err "there is no npm next to $node - install npm ($(lp_install_hint "$(npm_packages)"))"; exit 3; }
     if [ ${#packages[@]} -eq 0 ]; then
         echo "Installing the packages of $NAME..."
         (cd "$APP_PATH" && npm_quiet "npm install failed in $APP_PATH" "$node" install) || exit 1
@@ -465,7 +467,7 @@ cmd_new() {
     mkdir -p "$NODES" && distro_links
     node=$(node_path "$node_id") || { lp_err "Node.js $node_id is not installed (see: lamppost app nodes)"; exit 1; }
     [ -x "$node" ] || { node_missing; exit 3; }
-    [ -x "$(dirname "$node")/npm" ] || { lp_err "there is no npm next to $node - install npm (sudo $(package_tool) install npm)"; exit 3; }
+    [ -x "$(dirname "$node")/npm" ] || { lp_err "there is no npm next to $node - install npm ($(lp_install_hint "$(npm_packages)"))"; exit 3; }
 
     echo "Creating $dir from the Vite template '$template' (downloads from the npm registry)..."
     (cd "$parent" && npm_quiet "npm create vite failed" "$node" create -y vite@latest "$name" -- --template "$template" --no-interactive) ||
@@ -488,7 +490,8 @@ cmd_new() {
 # node and npm side by side (an app gets that folder first on PATH, so npm and
 # everything npm starts use the same Node.js):
 #   distro-24   Fedora installs extra versions next to its default one as
-#               /usr/bin/node-24 and npm-24; the folder links to them
+#               /usr/bin/node-24 and npm-24, Homebrew as the keg-only formula
+#               node@24; the folder links to them
 #   v26.1.0     an official build from nodejs.org, downloaded and checked
 #               against the SHA-256 sums nodejs.org publishes
 # "distribution" is the distribution's own /usr/bin/node and needs no folder.
@@ -502,24 +505,36 @@ node_version() { "$1" --version 2>/dev/null | tr -d v; }
 node_arch() {  # nodejs.org's name for this machine
     case "$(uname -m)" in
         x86_64) echo x64 ;;
-        aarch64) echo arm64 ;;
+        aarch64|arm64) echo arm64 ;;
         *) return 1 ;;
     esac
 }
 
+node_os() { if [ "$LAMPPOST_OS" = macos ]; then echo darwin; else echo linux; fi; }  # in nodejs.org's file names
+
 distro_links() {  # link folders for the distribution's extra versions
     local f major d default
     default=$(readlink -f "${NODE_BIN:-/nonexistent}" 2>/dev/null)
-    for f in /usr/bin/node-[0-9]*; do
+    for f in /usr/bin/node-[0-9]* ${BREW_PREFIX:+"$BREW_PREFIX"/opt/node@[0-9]*/bin/node}; do
         [ -x "$f" ] || continue
-        major=${f##*/node-}
+        case "$f" in
+            */opt/node@*) major=${f##*/opt/node@}; major=${major%%/*} ;;
+            *) major=${f##*/node-} ;;
+        esac
         [[ "$major" =~ ^[0-9]+$ ]] || continue
         [ "$(readlink -f "$f")" = "$default" ] && continue   # that is "default"
         d=$NODES/distro-$major/bin
         mkdir -p "$d" || return 1
         ln -sfn "$f" "$d/node"
-        [ -x "/usr/bin/npm-$major" ] && ln -sfn "/usr/bin/npm-$major" "$d/npm"
-        [ -x "/usr/bin/npx-$major" ] && ln -sfn "/usr/bin/npx-$major" "$d/npx"
+        case "$f" in
+            */opt/node@*)
+                # Homebrew keeps node, npm and npx together
+                ln -sfn "$(dirname "$f")/npm" "$d/npm"
+                ln -sfn "$(dirname "$f")/npx" "$d/npx" ;;
+            *)
+                [ -x "/usr/bin/npm-$major" ] && ln -sfn "/usr/bin/npm-$major" "$d/npm"
+                [ -x "/usr/bin/npx-$major" ] && ln -sfn "/usr/bin/npx-$major" "$d/npx" ;;
+        esac
     done
     # folders whose package was removed since
     for d in "$NODES"/distro-*; do
@@ -649,15 +664,19 @@ cmd_node_install() {
         distro-[0-9]*)
             major=${spec#distro-}
             [[ "$major" =~ ^[0-9]+$ ]] || usage
-            if [ "$LAMPPOST_FAMILY" != rpm ]; then
+            if [ "$LAMPPOST_FAMILY" = brew ]; then
+                echo "Installing node@$major with Homebrew..."
+                "$BREW_BIN" install "node@$major" || { lp_err "the installation did not complete"; exit 1; }
+            elif [ "$LAMPPOST_FAMILY" != rpm ]; then
                 lp_err "this distribution packages one Node.js only; get other versions from nodejs.org (lamppost app node-install $major)"
                 exit 1
+            else
+                echo "Installing nodejs$major and nodejs$major-npm (asks for your password)..."
+                pkexec dnf install -y "nodejs$major" "nodejs$major-npm" || { lp_err "the installation did not complete"; exit 1; }
             fi
-            echo "Installing nodejs$major and nodejs$major-npm (asks for your password)..."
-            pkexec dnf install -y "nodejs$major" "nodejs$major-npm" || { lp_err "the installation did not complete"; exit 1; }
             distro_links
             [ -x "$NODES/distro-$major/bin/node" ] || [ "$(node_version "${NODE_BIN:-/nonexistent}" | cut -d. -f1)" = "$major" ] ||
-                { lp_err "nodejs$major is installed, but /usr/bin/node-$major was not found"; exit 1; }
+                { lp_err "Node.js $major is installed, but its node program was not found"; exit 1; }
             echo "Node.js $major is ready: distro-$major"
             return 0 ;;
         v[0-9]*.*.*|[0-9]*.*.*) version=${spec#v} ;;
@@ -669,8 +688,8 @@ cmd_node_install() {
     esac
     [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { lp_err "not a Node.js version: $spec"; exit 2; }
     [ ! -d "$NODES/v$version" ] || { echo "Node.js $version is installed already: v$version"; return 0; }
-    arch=$(node_arch) || { lp_err "nodejs.org has no Linux build for $(uname -m)"; exit 1; }
-    file=node-v$version-linux-$arch.tar.xz
+    arch=$(node_arch) || { lp_err "nodejs.org has no $(node_os) build for $(uname -m)"; exit 1; }
+    file=node-v$version-$(node_os)-$arch.tar.xz
     base=https://nodejs.org/dist/v$version
     tmp=$(mktemp -d "$NODES/.download.XXXXXX") || exit 1
     echo "Downloading Node.js $version from nodejs.org..."
@@ -681,14 +700,14 @@ cmd_node_install() {
         exit 1
     fi
     expected=$(awk -v f="$file" '$2 == f { print $1 }' "$tmp/SHASUMS256.txt")
-    actual=$(sha256sum "$tmp/$file" | cut -d' ' -f1)
+    actual=$(sha256_of "$tmp/$file")
     if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
         rm -rf "$tmp"
         lp_err "the download does not match the SHA-256 sum nodejs.org publishes - nothing was installed"
         exit 1
     fi
     tar -xJf "$tmp/$file" -C "$tmp" || { rm -rf "$tmp"; lp_err "could not unpack $file"; exit 1; }
-    mv "$tmp/node-v$version-linux-$arch" "$NODES/v$version" && rm -rf "$tmp" || { rm -rf "$tmp"; exit 1; }
+    mv "$tmp/node-v$version-$(node_os)-$arch" "$NODES/v$version" && rm -rf "$tmp" || { rm -rf "$tmp"; exit 1; }
     echo "Node.js $version is ready: v$version (checksum verified)"
 }
 
@@ -697,7 +716,13 @@ cmd_node_remove() {
     local id=$1 path used
     case "$id" in
         v[0-9]*) ;;
-        distro-[0-9]*) lp_err "$id belongs to your distribution - remove it with: sudo dnf remove nodejs${id#distro-} nodejs${id#distro-}-npm"; exit 1 ;;
+        distro-[0-9]*)
+            if [ "$LAMPPOST_FAMILY" = brew ]; then
+                lp_err "$id belongs to Homebrew - remove it with: brew uninstall node@${id#distro-}"
+            else
+                lp_err "$id belongs to your distribution - remove it with: sudo dnf remove nodejs${id#distro-} nodejs${id#distro-}-npm"
+            fi
+            exit 1 ;;
         *) usage ;;
     esac
     path=$(node_path "$id") || { lp_err "Node.js $id is not installed"; exit 1; }

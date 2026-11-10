@@ -1,8 +1,9 @@
 #!/bin/bash
 #
 # Runs the tests the way CI does, in a container per supported distribution.
-# Needs podman (or docker) and a network connection; your system is not
-# touched.
+# Needs podman (or docker), rustup and a network connection; your system is
+# not touched. LAMPPost's servers and readers are built here once, as static
+# binaries that run in every image (LAMPPOST_TOOLS=<folder> uses others).
 #
 #   tests/in-containers.sh                 "make test" on Fedora, Debian, Ubuntu
 #   tests/in-containers.sh --php           also tests/container/php-versions.sh
@@ -22,23 +23,30 @@ for arg in "$@"; do
 done
 [ ${#IMAGES[@]} -gt 0 ] || IMAGES=(fedora:43 debian:13 ubuntu:24.04)
 
+if [ -z "${LAMPPOST_TOOLS:-}" ]; then
+    MUSL=$(uname -m)-unknown-linux-musl
+    rustup target list --installed | grep -qx "$MUSL" || rustup target add "$MUSL" || exit 1
+    (cd "$ROOT/tools" && cargo build --release --quiet --target "$MUSL") || exit 1
+    LAMPPOST_TOOLS=$ROOT/tools/target/$MUSL/release
+fi
+
 # what "make test" needs, as in .github/workflows/build.yml
 SETUP='
 set -e
 if command -v dnf >/dev/null; then
     dnf -y -q install --setopt=install_weak_deps=False make findutils util-linux iproute procps-ng \
-        python3 python3-aiosmtpd php-cli curl valkey >/dev/null 2>&1
+        python3 php-cli curl valkey >/dev/null 2>&1
 else
     apt-get update -qq >/dev/null
     DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends make iproute2 procps \
-        python3 python3-aiosmtpd php-cli curl ca-certificates valkey-server valkey-tools >/dev/null 2>&1
+        python3 php-cli curl ca-certificates valkey-server valkey-tools >/dev/null 2>&1
 fi
-mkdir /work && cd /src && cp -r Makefile src htdocs tests addons /work && cd /work && make test'
+mkdir /work && cd /src && cp -r Makefile src htdocs tests addons /work && cd /work && LAMPPOST_TOOLS=/tools make test'
 
 failed=0
 for image in "${IMAGES[@]}"; do
     echo "=== $image: make test"
-    "$ENGINE" run --rm -v "$ROOT":/src:ro,Z "$image" bash -c "$SETUP" 2>&1 | grep -v '^  ok  ' || true
+    "$ENGINE" run --rm -v "$ROOT":/src:ro,Z -v "$LAMPPOST_TOOLS":/tools:ro,Z "$image" bash -c "$SETUP" 2>&1 | grep -v '^  ok  ' || true
     [ "${PIPESTATUS[0]}" -eq 0 ] || { echo "=== $image: FAILED"; failed=1; }
     if [ $PHP -eq 1 ]; then
         echo "=== $image: tests/container/php-versions.sh"

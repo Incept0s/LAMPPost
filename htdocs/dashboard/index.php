@@ -18,9 +18,12 @@ function mariadb_version(): string {
 }
 
 function phpmyadmin_version(): string {
-    $file = '/usr/share/phpMyAdmin/libraries/classes/Version.php';
-    $src = @file_get_contents($file);
-    if ($src && preg_match("/VERSION\s*=\s*'([^']+)'/", $src, $m)) return $m[1];
+    // Fedora, Debian, Homebrew on Apple silicon and on Intel Macs
+    foreach (['/usr/share/phpMyAdmin', '/usr/share/phpmyadmin', '/opt/homebrew/share/phpmyadmin',
+              '/usr/local/share/phpmyadmin'] as $dir) {
+        $src = @file_get_contents("$dir/libraries/classes/Version.php");
+        if ($src && preg_match("/VERSION\s*=\s*'([^']+)'/", $src, $m)) return $m[1];
+    }
     return 'installed';
 }
 

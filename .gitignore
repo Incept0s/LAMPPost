@@ -7,6 +7,7 @@ __pycache__/
 /dist/
 /rpmbuild/
 /panel/target/
+/tools/target/
 *.rpm
 *.deb
 *.AppImage

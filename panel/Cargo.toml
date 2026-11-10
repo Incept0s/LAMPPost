@@ -11,10 +11,19 @@ repository = "https://github.com/Incept0s/lamppost"
 anyhow = "1.0.104"
 chrono = "0.4.45"
 crossbeam-channel = "0.5.17"
-eframe = { version = "0.36.2", default-features = false, features = ["glow", "x11", "wayland", "default_fonts"] }
-ksni = "0.3.6"
+eframe = { version = "0.36.2", default-features = false, features = ["glow", "default_fonts"] }
 libc = "0.2.189"
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+eframe = { version = "0.36.2", default-features = false, features = ["x11", "wayland"] }
+# the tray icon (StatusNotifierItem over D-Bus)
+ksni = "0.3.6"
 tokio = { version = "1.53.1", features = ["rt", "rt-multi-thread", "time", "sync"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# the menu bar icon, on the same event loop library eframe uses
+tray-icon = { version = "0.26.1", default-features = false }
+winit = { version = "0.30.13", default-features = false }
 
 [[bin]]
 name = "lamppost-control"

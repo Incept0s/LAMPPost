@@ -19,7 +19,11 @@ ENGINE_BASE_PORT=3307
 ENGINE_ADMIN="phpmyadmin"
 
 engine_packages() {
-    if [ "$LAMPPOST_FAMILY" = deb ]; then echo "mariadb-server mariadb-client"; else echo "mariadb-server mariadb"; fi
+    case "$LAMPPOST_FAMILY" in
+        brew) echo "mariadb" ;;
+        deb)  echo "mariadb-server mariadb-client" ;;
+        *)    echo "mariadb-server mariadb" ;;
+    esac
 }
 
 engine_available() {
@@ -75,6 +79,7 @@ max_allowed_packet = 64M
 EOF2
     mariadb_settings || return 1
     if ! "$MARIADB_INSTALL_DB" --defaults-file="$DIR/conf/my.cnf" \
+            ${MARIADB_BASEDIR:+--basedir="$MARIADB_BASEDIR"} \
             --auth-root-authentication-method=normal --skip-test-db \
             > "$DIR/logs/install-db.log" 2>&1; then
         echo "  mariadb-install-db failed - see $DIR/logs/install-db.log" >&2
@@ -92,7 +97,7 @@ engine_start() {
     mariadb_settings || return 1
     lp_rotate_log "$DIR/logs/mariadb.log"
     rm -f "$DIR/run/mysqld.sock"
-    setsid "$MARIADBD_BIN" --defaults-file="$DIR/conf/my.cnf" </dev/null >/dev/null 2>&1 &
+    "${DETACH[@]}" "$MARIADBD_BIN" --defaults-file="$DIR/conf/my.cnf" </dev/null >/dev/null 2>&1 &
     local pid=$!
     # ready means accepting connections, not just started
     for _ in $(seq 1 150); do   # 30 s
@@ -109,7 +114,7 @@ engine_stop() {  # SIGTERM is a clean shutdown
     pid=$(engine_is_running) || return 0
     kill -TERM "$pid" || return 1
     for _ in $(seq 1 300); do   # 60 s
-        [ -d "/proc/$pid" ] || return 0
+        pid_alive "$pid" || return 0
         sleep 0.2
     done
     echo "  MariaDB did not stop within 60 s" >&2

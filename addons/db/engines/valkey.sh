@@ -24,7 +24,7 @@ ENGINE_BASE_PORT=6379
 ENGINE_ADMIN="terminal"
 
 engine_packages() {
-    if [ "$LAMPPOST_FAMILY" = deb ]; then echo "valkey-server valkey-tools"; else echo "valkey"; fi
+    if [ "$LAMPPOST_FAMILY" = deb ]; then echo "valkey-server valkey-tools"; else echo "valkey"; fi  # (Homebrew: valkey)
 }
 
 engine_available() {
@@ -92,7 +92,7 @@ engine_stop() {  # SIGTERM: the server saves its snapshot and exits
     pid=$(engine_is_running) || return 0
     kill -TERM "$pid" 2>/dev/null
     for _ in $(seq 1 150); do
-        [ -d "/proc/$pid" ] || { rm -f "$DIR/run/valkey.pid"; return 0; }
+        pid_alive "$pid" || { rm -f "$DIR/run/valkey.pid"; return 0; }
         sleep 0.2
     done
     return 1

@@ -13,6 +13,14 @@ LP_RESERVED_PORTS=(21 25 80 443 3306 8005 8080)
 
 lp_err() { echo "$PROG: $*" >&2; }
 
+lp_install_hint() {  # <package...>: the command that installs them here
+    case "$LAMPPOST_FAMILY" in
+        brew) echo "brew install $*" ;;
+        deb)  echo "sudo apt install $*" ;;
+        *)    echo "sudo dnf install $*" ;;
+    esac
+}
+
 # Instance names: lower case, start with a letter, 2 to 31 characters. They
 # become folder names, container names and host names, so nothing else.
 lp_valid_name() { [[ "${1:-}" =~ ^[a-z][a-z0-9-]{1,30}$ ]]; }
@@ -58,16 +66,13 @@ read_pid() { [ -f "$1" ] && head -n1 "$1" | tr -dc '0-9'; }
 # A PID file alone can lie (stale file, recycled PID), so the process must
 # also carry the instance's own path in its command line - the same check
 # the lamppost tool uses for its modules.
-pid_is() {  # <pid> <text that must appear in /proc/<pid>/cmdline>
+pid_is() {  # <pid> <text that must appear in its command line>
     [[ "${1:-}" =~ ^[0-9]+$ ]] || return 1
-    [ -r "/proc/$1/cmdline" ] || return 1
-    tr '\0' ' ' < "/proc/$1/cmdline" | grep -qF -- "$2"
+    proc_cmdline "$1" | grep -qF -- "$2"
 }
 
 # --- ports --------------------------------------------------------------------
-lp_listening_ports() {  # every TCP port something listens on right now
-    ss -Htln 2>/dev/null | awk '{ n = split($4, a, ":"); print a[n] }' | sort -un
-}
+lp_listening_ports() { listening_ports; }  # every TCP port something listens on right now
 
 # Which instance (of either addon, running or not) has this port in its
 # instance.ini? Prints "<name>" and succeeds when one does.
@@ -126,7 +131,8 @@ lp_next_port() {  # <base port>: the first usable port from there upwards
 # <log>.1 (replacing the one before), so a long-lived instance stays small.
 lp_rotate_log() {  # <log file>
     local size
-    size=$(stat -c %s "$1" 2>/dev/null) || return 0
+    [ -f "$1" ] || return 0
+    size=$(file_size "$1") || return 0
     [ "$size" -gt $(( 5 * 1024 * 1024 )) ] && mv -f "$1" "$1.1"
     return 0
 }
@@ -135,7 +141,7 @@ lp_rotate_log() {  # <log file>
 lp_lock() {  # serialises create and remove, so two runs never pick one port
     mkdir -p "$ROOT" || return 1
     exec 9>"$ROOT/.lock" || return 1
-    flock -w 30 9 || { lp_err "another lamppost command is still running"; return 1; }
+    lock_fd 9 30 || { lp_err "another lamppost command is still running"; return 1; }
 }
 
 lp_instances() {  # the names of all instances, one per line

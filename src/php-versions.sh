@@ -12,6 +12,8 @@
 #   Debian   packages.sury.org          (pinned below the distribution; only
 #   Ubuntu   the ondrej/php PPA          php-common is taken from it besides
 #                                        the php<N.N>-* packages)
+#   macOS    no extra source: Homebrew's own php@8.3 ... formulae, which are
+#            keg-only and so never replace "php"; installed as you, no root
 #
 # The distribution's PHP stays the default and keeps running LAMPPost's own
 # pages. Each extra version runs its own PHP-FPM (as you, on its own socket
@@ -45,12 +47,14 @@ phpv_distro() {  # the distribution's PHP: "8.4"
 }
 
 phpv_fpm_bin() {  # <version>
-    if [ "$LAMPPOST_FAMILY" = deb ]; then echo "/usr/sbin/php-fpm$1"
+    if [ "$LAMPPOST_FAMILY" = brew ]; then echo "$BREW_PREFIX/opt/php@$1/sbin/php-fpm"
+    elif [ "$LAMPPOST_FAMILY" = deb ]; then echo "/usr/sbin/php-fpm$1"
     else echo "/opt/remi/php${1/./}/root/usr/sbin/php-fpm"; fi
 }
 
 phpv_cli_bin() {  # <version>
-    if [ "$LAMPPOST_FAMILY" = deb ]; then echo "/usr/bin/php$1"
+    if [ "$LAMPPOST_FAMILY" = brew ]; then echo "$BREW_PREFIX/opt/php@$1/bin/php"
+    elif [ "$LAMPPOST_FAMILY" = deb ]; then echo "/usr/bin/php$1"
     else echo "/opt/remi/php${1/./}/root/usr/bin/php"; fi
 }
 
@@ -61,10 +65,12 @@ phpv_installed() {  # <version>: an extra version (not the distribution's)
 phpv_installed_list() {  # the extra versions, oldest first
     local f v own
     own=$(phpv_distro)
-    for f in /usr/sbin/php-fpm[0-9]* /opt/remi/php[0-9][0-9]/root/usr/sbin/php-fpm; do
+    for f in /usr/sbin/php-fpm[0-9]* /opt/remi/php[0-9][0-9]/root/usr/sbin/php-fpm \
+             ${BREW_PREFIX:+"$BREW_PREFIX"/opt/php@[0-9]*/sbin/php-fpm}; do
         [ -x "$f" ] || continue
         case "$f" in
             /opt/remi/*) v=${f#/opt/remi/php}; v=${v%%/*}; v=${v:0:1}.${v:1} ;;
+            */opt/php@*) v=${f##*/opt/php@}; v=${v%%/*} ;;
             *) v=${f##*php-fpm} ;;
         esac
         phpv_valid "$v" && [ "$v" != "$own" ] && echo "$v"
@@ -89,6 +95,8 @@ phpv_offered() {
     own=$(phpv_distro)
     for v in 5.6 7.0 7.1 7.2 7.3 7.4 8.0 8.1 8.2 8.3 8.4 8.5 8.6; do
         [ "$LAMPPOST_FAMILY" = rpm ] && phpv_older "$v" 7.4 && continue   # Remi's Fedora repository starts at 7.4
+        # Homebrew drops a version soon after its end of life
+        [ "$LAMPPOST_FAMILY" = brew ] && { phpv_older "$v" 8.1 || phpv_eol "$v"; } && continue
         [ "$v" = "$own" ] || phpv_installed "$v" || echo "$v"
     done
 }
@@ -111,11 +119,13 @@ phpv_source_name() {
         rpm:fedora) echo "Remi's RPM repository (rpms.remirepo.net)" ;;
         deb:debian) echo "the DEB.SURY.ORG PHP repository (packages.sury.org)" ;;
         deb:ubuntu) echo "the ondrej/php PPA (ppa.launchpadcontent.net)" ;;
+        brew:*) echo "Homebrew (the php@<version> formulae)" ;;
         *) return 1 ;;
     esac
 }
 
-phpv_source_added() { [ -e "$PHPV_REPO_RPM" ] || [ -e "$PHPV_REPO_DEB" ]; }
+# Homebrew needs no extra source: its own formulae are always "added"
+phpv_source_added() { [ "$LAMPPOST_FAMILY" = brew ] || [ -e "$PHPV_REPO_RPM" ] || [ -e "$PHPV_REPO_DEB" ]; }
 
 phpv_packages() {  # <version> <required|optional>
     local v=$1 t=${1/./} e
@@ -374,7 +384,7 @@ phpv_write_conf() {  # <version>: derived from the version, rewritten at every s
         echo "catch_workers_output = yes"
         phpv_older "$v" 7.3 || echo "decorate_workers_output = no"
         echo "env[LAMPPOST] = 1"
-        echo "env[PATH] = /usr/local/bin:/usr/bin"
+        echo "env[PATH] = ${TOOL_PATH:-/usr/local/bin:/usr/bin}"
         echo "php_admin_value[error_log] = $PREFIX/php/logs/php_error_log"
         echo "php_admin_flag[log_errors] = on"
         # php.ini says -1 (PHP 7.1 and newer); older versions need a number
@@ -397,7 +407,7 @@ phpv_stop() {  # <version>
     local v=$1 pid
     if pid=$(phpv_pid "$v"); then
         kill -QUIT "$pid"
-        for _ in $(seq 1 25); do [ -d "/proc/$pid" ] || break; sleep 0.2; done
+        for _ in $(seq 1 25); do pid_alive "$pid" || break; sleep 0.2; done
     fi
     rm -f "$PREFIX/tmp/php-fpm-$v.pid" "$(phpv_sock "$v")"
 }
@@ -572,7 +582,7 @@ phpv_cmd_add() {
         return 0
     fi
     source=$(phpv_source_name) || {
-        echo "lamppost: more PHP versions are available on Fedora, Debian and Ubuntu only" >&2; return 1; }
+        echo "lamppost: more PHP versions are available on Fedora, Debian, Ubuntu and macOS only" >&2; return 1; }
     phpv_in "$v" "$(phpv_offered)" || {
         echo "lamppost: PHP $v is not offered for this system (see: lamppost php list)" >&2; return 2; }
     if ! phpv_source_added; then
@@ -588,9 +598,15 @@ phpv_cmd_add() {
         fi
     fi
     phpv_eol "$v" && echo "Note: php.net no longer fixes security problems in PHP $v."
-    echo "Installing PHP $v (asks for your password)"
-    pkexec "$PREFIX/lamppost" __root-php add "$v" || {
-        echo "lamppost: PHP $v was not installed" >&2; return 1; }
+    if [ "$LAMPPOST_FAMILY" = brew ]; then
+        echo "Installing PHP $v with Homebrew (php@$v)"
+        "$BREW_BIN" install "php@$v" && [ -x "$(phpv_fpm_bin "$v")" ] || {
+            echo "lamppost: PHP $v was not installed - Homebrew may not offer php@$v any more" >&2; return 1; }
+    else
+        echo "Installing PHP $v (asks for your password)"
+        pkexec "$PREFIX/lamppost" __root-php add "$v" || {
+            echo "lamppost: PHP $v was not installed" >&2; return 1; }
+    fi
     phpv_wrapper "$v"
     echo "PHP $v is ready:"
     echo "  lamppost php use $v --folder <folder in htdocs>   one website"
@@ -616,12 +632,18 @@ phpv_cmd_remove() {
     fi
     phpv_apply
     phpv_stop "$v"
-    echo "Removing PHP $v (asks for your password)"
-    pkexec "$PREFIX/lamppost" __root-php remove "$v" || {
-        echo "lamppost: PHP $v was not removed" >&2; return 1; }
+    if [ "$LAMPPOST_FAMILY" = brew ]; then
+        echo "Removing PHP $v (brew uninstall php@$v)"
+        "$BREW_BIN" uninstall "php@$v" || { echo "lamppost: PHP $v was not removed" >&2; return 1; }
+    else
+        echo "Removing PHP $v (asks for your password)"
+        pkexec "$PREFIX/lamppost" __root-php remove "$v" || {
+            echo "lamppost: PHP $v was not removed" >&2; return 1; }
+    fi
     rm -f "$PREFIX/php/bin/php$v"
     rm -rf "$PREFIX/php/versions/$v"
-    phpv_source_added || echo "No added version is left: the extra package source is gone too."
+    [ "$LAMPPOST_FAMILY" = brew ] || phpv_source_added ||
+        echo "No added version is left: the extra package source is gone too."
     echo "PHP $v removed"
 }
 
@@ -679,7 +701,7 @@ phpv_cli() {  # lamppost php <command> ...
         default) phpv_cmd_default "$@" ;;
         *)
             cat >&2 <<EOF
-lamppost php - more PHP versions next to your distribution's
+lamppost php - more PHP versions next to your distribution's (or Homebrew's)
 
   lamppost php list                              installed versions and what uses them
   lamppost php add <version>                     install one (8.3, 7.4 ...; asks first)

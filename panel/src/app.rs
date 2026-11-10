@@ -709,7 +709,11 @@ impl App {
     }
 
     fn run_install(&mut self, chosen: Vec<String>) {
-        self.update_status = "Installing - please confirm the password window ...".into();
+        self.update_status = if packages::distro() == packages::Distro::Brew {
+            "Installing with Homebrew ...".into()
+        } else {
+            "Installing - please confirm the password window ...".into()
+        };
         let (program, args) = packages::install_command(&chosen);
         let tx = self.tx.clone();
         std::thread::spawn(move || {
@@ -1288,7 +1292,7 @@ impl App {
                 self.log(&name, "Start Apache to read the mail in the browser (http://localhost/dashboard/mail.php)");
             }
             if !opened {
-                self.error(&name, "Could not open it - is xdg-open installed?");
+                self.error(&name, format!("Could not open it - is {} installed?", cli::OPENER));
             }
         }
         if let Some(target) = open {
@@ -1384,6 +1388,12 @@ fn edge_to_edge(ctx: &egui::Context) -> bool {
 /// The distribution's own services that would compete for LAMPPost's ports.
 /// Units this distribution does not have (apache2 on Fedora, httpd on
 /// Debian) are left out. Rows: (name, unit, active state, enabled at boot).
+#[cfg(target_os = "macos")]
+fn system_services() -> Vec<(String, String, String, String)> {
+    sysinfo::homebrew_services()
+}
+
+#[cfg(not(target_os = "macos"))]
 fn system_services() -> Vec<(String, String, String, String)> {
     let units = [
         ("Apache", "httpd"),
@@ -1553,7 +1563,8 @@ impl App {
                 });
                 let mut login = settings::login_autostart();
                 let mut failed = None;
-                setting_row(ui, &p, 3, "Start the tray icon at login", "Adds an entry to ~/.config/autostart", |ui| {
+                let where_ = if cfg!(target_os = "macos") { "~/Library/LaunchAgents" } else { "~/.config/autostart" };
+                setting_row(ui, &p, 3, "Start the tray icon at login", &format!("Adds an entry to {where_}"), |ui| {
                     square_ticks(ui);
                     if ui.checkbox(&mut login, "").changed()
                         && let Err(e) = settings::set_login_autostart(login)
@@ -1959,10 +1970,8 @@ impl App {
         self.modal(ctx, "install", 560.0, |app, ui| {
             let p = app.palette;
             let names = app.setup_names();
-            let manager = match packages::distro() {
-                packages::Distro::Deb => "apt",
-                _ => "dnf",
-            };
+            let manager = packages::manager_name();
+            let brew = packages::distro() == packages::Distro::Brew;
             let setup_only = app.setup_packages.is_empty() && app.setup_state != Setup::Checking;
             if setup_only {
                 heading(ui, &p, &format!("{names} is not set up"));
@@ -2004,7 +2013,11 @@ impl App {
                 Setup::Installing => {
                     ui.horizontal(|ui| {
                         ui.add(egui::Spinner::new());
-                        muted(ui, &p, &format!("Running {manager} - confirm the authentication prompt ..."));
+                        if brew {
+                            muted(ui, &p, &format!("Running {manager} - this can take a few minutes ..."));
+                        } else {
+                            muted(ui, &p, &format!("Running {manager} - confirm the authentication prompt ..."));
+                        }
                     });
                 }
                 Setup::Cancelled => {
@@ -2021,6 +2034,13 @@ impl App {
                         ui,
                         &p,
                         &format!("Setting it up may need administrator rights; your system then asks for your password once. {names} starts automatically afterwards."),
+                    );
+                }
+                _ if brew => {
+                    muted(
+                        ui,
+                        &p,
+                        &format!("{manager} installs the packages as you, no password needed. {names} starts automatically afterwards."),
                     );
                 }
                 _ => {
@@ -2079,8 +2099,8 @@ impl App {
             let rows = [
                 ("Apache", "Apache HTTP Server + PHP-FPM; more PHP versions in its Config menu", "80, 443"),
                 ("MariaDB", "MariaDB server, with phpMyAdmin", "3306"),
-                ("FTP Server", "pyftpdlib, accounts in lamppost-ftp.ini", "21"),
-                ("Mail Catcher", "aiosmtpd; inbox: Admin, or \"lamppost mail\"", "25"),
+                ("FTP Server", "LAMPPost's own, accounts in lamppost-ftp.ini", "21"),
+                ("Mail Catcher", "LAMPPost's own; inbox: Admin, or \"lamppost mail\"", "25"),
                 ("Tomcat", "Apache Tomcat", "8080, 8005"),
             ];
             // the installed addons, in the same table style under their own caption

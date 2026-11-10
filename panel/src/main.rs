@@ -7,7 +7,8 @@
 //! the window is started and closed as needed. Wayland does not let a window
 //! hide itself, so "close to the tray" has to mean "really close the window
 //! and leave the tray running" - which is also much lighter, because the tray
-//! process needs no graphics at all.
+//! process needs no graphics at all. On macOS the tray is the menu bar icon,
+//! and the same split keeps the Dock icon only while the window is open.
 mod addons;
 mod app;
 mod apps;
@@ -23,6 +24,8 @@ mod settings;
 mod sysinfo;
 mod theme;
 mod tray;
+#[cfg(target_os = "macos")]
+mod tray_macos;
 mod watch;
 mod widgets;
 
@@ -129,72 +132,69 @@ fn start_tray() {
 }
 
 // ------------------------------------------------------------------ tray mode
-/// The tray icon without a window: a few megabytes, no graphics stack.
-fn tray_mode() -> eframe::Result<()> {
-    if is_running("tray") {
-        return Ok(()); // one tray icon is enough
+/// What the tray process does, whichever desktop shows its icon: look at the
+/// modules regularly and carry out what the menu asks for.
+pub struct TrayLogic {
+    modules: Vec<modules::Module>,
+    shown: Option<tray::State>,
+    power_checked: Option<Instant>,
+    /// after a click in the menu, keep the usual pace until the module is up
+    fast_until: Instant,
+}
+
+impl TrayLogic {
+    fn new() -> TrayLogic {
+        TrayLogic { modules: modules::all(), shown: None, power_checked: None, fast_until: Instant::now() }
     }
-    let (tx, rx) = crossbeam_channel::unbounded::<tray::Cmd>();
 
-    let socket_tx = tx.clone();
-    serve("tray", move |line| {
-        let cmd = match line {
-            "show" => tray::Cmd::Show,
-            "quit" => tray::Cmd::Quit,
-            "refresh" => tray::Cmd::Refresh,
-            _ => return,
-        };
-        let _ = socket_tx.send(cmd);
-    });
-
-    let state_tx = tray::spawn(tx);
-    let mut modules = modules::all();
-    let mut shown: Option<tray::State> = None;
-    let mut power_checked: Option<Instant> = None;
-    // after a click in the menu, keep the usual pace until the module is up
-    let mut fast_until = Instant::now();
-
-    loop {
-        if power_checked.is_none_or(|at| at.elapsed() >= power::CHECK_EVERY) {
+    /// Looks at the modules; the new state when it changed, because only
+    /// then the desktop has to be told.
+    pub fn poll(&mut self) -> Option<tray::State> {
+        if self.power_checked.is_none_or(|at| at.elapsed() >= power::CHECK_EVERY) {
             power::set_saving(settings::Settings::load().power_saving().applies(power::on_battery()));
-            power_checked = Some(Instant::now());
+            self.power_checked = Some(Instant::now());
         }
-        for module in &mut modules {
+        for module in &mut self.modules {
             module.refresh();
         }
-        // only talk to the desktop when something actually changed
         let state = tray::State {
-            modules: modules
+            modules: self
+                .modules
                 .iter()
                 .map(|m| (m.key.to_string(), m.name.to_string(), m.running(), m.busy))
                 .collect(),
         };
-        if shown.as_ref() != Some(&state) {
-            let _ = state_tx.send(state.clone());
-            shown = Some(state);
+        if self.shown.as_ref() == Some(&state) {
+            return None;
         }
+        self.shown = Some(state.clone());
+        Some(state)
+    }
 
-        // wait for the next command, but look at the modules again regularly
-        let wait = if Instant::now() < fast_until {
+    /// How long to wait for a command before looking at the modules again.
+    pub fn wait(&self) -> Duration {
+        if Instant::now() < self.fast_until {
             Duration::from_millis(1500)
         } else {
             power::pace(Duration::from_millis(1500), Duration::from_secs(10))
-        };
-        let cmd = rx.recv_timeout(wait);
-        if cmd.is_ok() {
-            fast_until = Instant::now() + Duration::from_secs(15);
         }
+    }
+
+    /// Carries out a command; false when the tray process should end.
+    pub fn handle(&mut self, cmd: tray::Cmd) -> bool {
+        self.fast_until = Instant::now() + Duration::from_secs(15);
+        let modules = &self.modules;
         match cmd {
-            Ok(tray::Cmd::Show) => {
+            tray::Cmd::Show => {
                 if !tell("window", "show") {
                     start_window();
                 }
             }
-            Ok(tray::Cmd::Toggle(key)) => {
+            tray::Cmd::Toggle(key) => {
                 let running = modules.iter().any(|m| m.key == key && m.running());
                 run_from_tray(if running { "stop" } else { "start" }, vec![key]);
             }
-            Ok(tray::Cmd::StartWeb) => {
+            tray::Cmd::StartWeb => {
                 let keys = ["apache", "mariadb"]
                     .iter()
                     .filter(|k| modules.iter().any(|m| &m.key == *k && !m.running()))
@@ -204,28 +204,79 @@ fn tray_mode() -> eframe::Result<()> {
                     run_from_tray("start", keys);
                 }
             }
-            Ok(tray::Cmd::StopAll) => {
+            tray::Cmd::StopAll => {
                 let keys: Vec<String> =
                     modules.iter().filter(|m| m.running()).map(|m| m.key.to_string()).collect();
                 if !keys.is_empty() {
                     run_from_tray("stop", keys);
                 }
             }
-            Ok(tray::Cmd::OpenUrl(url)) => {
+            tray::Cmd::OpenUrl(url) => {
                 cli::open_url(&url);
             }
-            Ok(tray::Cmd::Quit) => {
+            tray::Cmd::Quit => {
                 tell("window", "quit");
-                return Ok(());
+                return false;
             }
             // (the power setting may have changed too)
-            Ok(tray::Cmd::Refresh) => power_checked = None,
+            tray::Cmd::Refresh => self.power_checked = None,
             // no tray on this desktop: end this process only, the window stays
-            Ok(tray::Cmd::Unavailable) => return Ok(()),
+            tray::Cmd::Unavailable => return false,
+        }
+        true
+    }
+}
+
+/// Commands for the tray from the window (and a second tray start);
+/// `wake` lets the tray's loop notice them.
+fn serve_tray(tx: crossbeam_channel::Sender<tray::Cmd>, wake: impl Fn() + Send + 'static) {
+    serve("tray", move |line| {
+        let cmd = match line {
+            "show" => tray::Cmd::Show,
+            "quit" => tray::Cmd::Quit,
+            "refresh" => tray::Cmd::Refresh,
+            _ => return,
+        };
+        let _ = tx.send(cmd);
+        wake();
+    });
+}
+
+/// The tray icon without a window: a few megabytes, no graphics stack.
+#[cfg(not(target_os = "macos"))]
+fn tray_mode() -> eframe::Result<()> {
+    if is_running("tray") {
+        return Ok(()); // one tray icon is enough
+    }
+    let (tx, rx) = crossbeam_channel::unbounded::<tray::Cmd>();
+    serve_tray(tx.clone(), || {});
+    let state_tx = tray::spawn(tx);
+    let mut logic = TrayLogic::new();
+    loop {
+        if let Some(state) = logic.poll() {
+            let _ = state_tx.send(state);
+        }
+        // wait for the next command, but look at the modules again regularly
+        match rx.recv_timeout(logic.wait()) {
+            Ok(cmd) => {
+                if !logic.handle(cmd) {
+                    return Ok(());
+                }
+            }
             Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
             Err(crossbeam_channel::RecvTimeoutError::Disconnected) => return Ok(()),
         }
     }
+}
+
+/// The menu bar icon without a window (and without a Dock icon).
+#[cfg(target_os = "macos")]
+fn tray_mode() -> eframe::Result<()> {
+    if is_running("tray") {
+        return Ok(()); // one menu bar icon is enough
+    }
+    tray_macos::run(TrayLogic::new());
+    Ok(())
 }
 
 // ---------------------------------------------------------------- window mode
@@ -288,6 +339,8 @@ fn window_mode(install: Vec<String>) -> eframe::Result<()> {
 }
 
 fn main() -> eframe::Result<()> {
+    #[cfg(target_os = "macos")]
+    macos_environment();
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--help" || a == "-h") {
         print!("{HELP}");
@@ -302,6 +355,23 @@ fn main() -> eframe::Result<()> {
         None => Vec::new(),
     };
     window_mode(install)
+}
+
+/// Started from Finder or the Dock, a program gets a PATH without Homebrew,
+/// so "podman", "brew" and the programs LAMPPost's scripts call would not be
+/// found. Also notes which program file this is (see program_replaced).
+#[cfg(target_os = "macos")]
+fn macos_environment() {
+    let path = std::env::var("PATH").unwrap_or_default();
+    let mut dirs: Vec<&str> = path.split(':').filter(|d| !d.is_empty()).collect();
+    for extra in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"] {
+        if !dirs.contains(&extra) && std::path::Path::new(extra).is_dir() {
+            dirs.push(extra);
+        }
+    }
+    // SAFETY: the first thing main does, before any other thread exists
+    unsafe { std::env::set_var("PATH", dirs.join(":")) };
+    let _ = settings::program_replaced();
 }
 
 fn is_module(key: &str) -> bool {
