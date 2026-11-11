@@ -50,11 +50,24 @@ All notable changes to this project are documented here. The format follows
 * A CI job installs LAMPPost in Fedora 43, Debian 13 and Ubuntu 24.04
   containers, adds PHP versions, serves pages with them and removes them
   (`tests/container/php-versions.sh`).
+* `tests/cli.sh` (58 checks, in `make test`): usage, module names, status and
+  PID files that lie, starting and stopping stand-in servers (one that
+  ignores SIGTERM), the port checks and the exit codes.
+  `tests/container/modules.sh` (40 checks, CI and `make test-containers
+  MODULES=1`): Apache, MariaDB, FTP and the mail catcher for real, a port in
+  use, and Tomcat installed with `lamppost install` and started.
 * `make test` and a CI job that runs the functional tests (`tests/*.sh`) on
   Fedora 43, Debian 13 and Ubuntu 24.04: the mail catcher is started, mails
   are sent, read and deleted through the tool and the page, and it is stopped.
 
 ### Changed
+* **`lamppost` itself is a Rust program** (`tools/`) instead of a shell
+  script: the same commands, options, output and exit codes, so the control
+  panel and your scripts work unchanged. Starting no longer needs a shell or
+  Python anywhere (macOS used Python to put servers in a session of their
+  own). `lamppost php` still runs `src/php-versions.sh`.
+* Installing from source needs Rust's `cargo` now for the command line tool
+  too; without it `./install.sh` says so before it changes anything.
 * **The FTP server, the mail catcher, `lamppost mail` and `lamppost logs` are
   Rust programs** (`tools/`) instead of Python scripts: no Python, pyftpdlib
   or aiosmtpd any more (and no pip environment on macOS - an update removes

@@ -194,3 +194,43 @@ Asked for by the user: the Python programs rewritten in Rust.
    musl binaries once, because Debian's and Ubuntu's Rust is older than the
    code needs. `tests/ftp.sh` (ftplib and curl) is new.
 
+## Rust command line tool (2026-11-11)
+
+Asked for by the user: LAMPPost's bash scripts rewritten in Rust, in phases
+(1 `lamppost`, 2 PHP versions, 3 lamppost-db, 4 lamppost-node).
+`install.sh` and `uninstall.sh` stay bash: they run before anything is built.
+
+1. **Phase 1, `lamppost` itself: a fifth binary in `tools/`**
+   (`src/bin/lamppost.rs`), with `distro.rs` (what `distro.sh` detects, the
+   same way) and `process.rs` (PID files, command lines, ports, `setsid`) in
+   the crate's library for the next phases.
+2. **Drop-in, proved before the switch**: `tests/cli.sh` and
+   `tests/container/modules.sh` were written against the shell script and
+   passed with it first (58 and 40 checks, Fedora 43 and Debian 13); the Rust
+   tool passes the same tests unchanged, and printed byte for byte the same
+   for 15 read-only commands on a real installation. `tests/cli.sh` also
+   compares what both find with what `distro.sh` finds.
+3. **`LAMPPOST_PREFIX`** (as the panel already reads it) points the tool at
+   another prefix; the tests use it. pkexec clears the environment, so the
+   root part always works on `/opt/lamppost`.
+4. **`src/distro.sh` stays** for `install.sh`, `uninstall.sh` and the bash
+   addons, so detection exists twice until they are rewritten too; keep
+   both in step (tests/cli.sh notices when they differ).
+5. **`lamppost php` is a bridge until phase 2**: bash runs
+   `php-versions.sh` with `distro.sh` and the three helpers it took from the
+   script (`read_pid`, `pid_is`, `is_running`). Apache's start and stop only
+   start bash when PHP versions are in use.
+6. **System tools stay where the shell used them for something subtle**:
+   `cp`/`cp -R` and `chown -R` for Tomcat's files as root (links are copied
+   and changed as links, never followed), `rpm`/`dpkg-query`/`brew`, `dnf`,
+   `apt-get`, `pkexec`. Everything else is native: no `ps`, `ss`, `setsid`,
+   `kill` or Python per start any more (macOS keeps `netstat` for other
+   users' ports).
+7. **The exported variables of `distro.sh` are exported by the tool too**,
+   so the servers and addons it starts see the same environment as before.
+   SIGPIPE is the default again, so a reader that goes away ends the tool
+   quietly, as it ended the script.
+8. **Source installs need cargo for the tool**: `install.sh` checks for a
+   prebuilt or buildable `lamppost` before it changes anything. The packages,
+   the AppImage and the macOS download ship it prebuilt; the container tests
+   copy the static (musl) build into the source tree like a package.

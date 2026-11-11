@@ -35,11 +35,11 @@ uninstall:
 	./uninstall.sh
 
 lint:
-	bash -n install.sh uninstall.sh src/lamppost src/distro.sh src/addon-lib.sh src/php-versions.sh $(ADDON_SCRIPTS) $(TESTS) $(CONTAINER_TESTS) tests/in-containers.sh
+	bash -n install.sh uninstall.sh src/distro.sh src/addon-lib.sh src/php-versions.sh $(ADDON_SCRIPTS) $(TESTS) $(CONTAINER_TESTS) tests/in-containers.sh
 	cd panel && cargo build --release --quiet
 	cd tools && cargo clippy --release --quiet --all-targets -- -D warnings && cargo test --release --quiet
 	@if command -v shellcheck >/dev/null; then \
-	    shellcheck -S warning -x install.sh uninstall.sh src/lamppost src/distro.sh src/addon-lib.sh src/php-versions.sh $(ADDON_SCRIPTS) $(TESTS) $(CONTAINER_TESTS) tests/in-containers.sh; \
+	    shellcheck -S warning -x install.sh uninstall.sh src/distro.sh src/addon-lib.sh src/php-versions.sh $(ADDON_SCRIPTS) $(TESTS) $(CONTAINER_TESTS) tests/in-containers.sh; \
 	else echo "shellcheck not installed - skipped"; fi
 	@if command -v php >/dev/null; then \
 	    php -l htdocs/index.php > /dev/null && php -l htdocs/dashboard/index.php > /dev/null && \
@@ -53,9 +53,10 @@ lint:
 test: tools
 	@for t in $(TESTS); do echo "== $$t"; bash $$t || exit 1; done
 
-# add PHP=1 for tests/container/php-versions.sh too (slow: it installs LAMPPost)
+# add MODULES=1 for tests/container/modules.sh, PHP=1 for tests/container/php-versions.sh
+# (slow: they install LAMPPost)
 test-containers:
-	tests/in-containers.sh $(if $(PHP),--php)
+	tests/in-containers.sh $(if $(MODULES),--modules) $(if $(PHP),--php)
 
 tarball:
 	@mkdir -p $(TOPDIR)/SOURCES

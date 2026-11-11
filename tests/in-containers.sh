@@ -6,18 +6,20 @@
 # binaries that run in every image (LAMPPOST_TOOLS=<folder> uses others).
 #
 #   tests/in-containers.sh                 "make test" on Fedora, Debian, Ubuntu
+#   tests/in-containers.sh --modules       also tests/container/modules.sh
 #   tests/in-containers.sh --php           also tests/container/php-versions.sh
 #   tests/in-containers.sh fedora:43       only that image
 set -uo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 ENGINE=$(command -v podman || command -v docker) || { echo "in-containers: podman or docker is needed" >&2; exit 1; }
-PHP=0
+CONTAINER_TESTS=()
 IMAGES=()
 for arg in "$@"; do
     case "$arg" in
-        --php) PHP=1 ;;
-        -*) echo "Usage: tests/in-containers.sh [--php] [image...]" >&2; exit 2 ;;
+        --modules) CONTAINER_TESTS+=(modules) ;;
+        --php) CONTAINER_TESTS+=(php-versions) ;;
+        -*) echo "Usage: tests/in-containers.sh [--modules] [--php] [image...]" >&2; exit 2 ;;
         *) IMAGES+=("$arg") ;;
     esac
 done
@@ -48,12 +50,13 @@ for image in "${IMAGES[@]}"; do
     echo "=== $image: make test"
     "$ENGINE" run --rm -v "$ROOT":/src:ro,Z -v "$LAMPPOST_TOOLS":/tools:ro,Z "$image" bash -c "$SETUP" 2>&1 | grep -v '^  ok  ' || true
     [ "${PIPESTATUS[0]}" -eq 0 ] || { echo "=== $image: FAILED"; failed=1; }
-    if [ $PHP -eq 1 ]; then
-        echo "=== $image: tests/container/php-versions.sh"
-        "$ENGINE" run --rm --sysctl net.ipv4.ip_unprivileged_port_start=21 -v "$ROOT":/src:ro,Z "$image" \
-            /src/tests/container/php-versions.sh 2>&1 | grep -v '^  ok  ' | grep -v '==>' || true
+    for test in "${CONTAINER_TESTS[@]}"; do
+        echo "=== $image: tests/container/$test.sh"
+        "$ENGINE" run --rm --sysctl net.ipv4.ip_unprivileged_port_start=21 -v "$ROOT":/src:ro,Z \
+            -v "$LAMPPOST_TOOLS":/tools:ro,Z "$image" \
+            /src/tests/container/$test.sh 2>&1 | grep -v '^  ok  ' | grep -v '==>' || true
         [ "${PIPESTATUS[0]}" -eq 0 ] || { echo "=== $image: FAILED"; failed=1; }
-    fi
+    done
 done
 [ $failed -eq 0 ] && echo "in-containers: everything passed" || echo "in-containers: something FAILED"
 exit $failed

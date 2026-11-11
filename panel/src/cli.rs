@@ -1,4 +1,4 @@
-//! Running things: the "lamppost" script, editors, browsers, terminals.
+//! Running things: the "lamppost" command line tool, editors, browsers, terminals.
 use crate::settings::{path, which};
 use std::process::{Command, Stdio};
 

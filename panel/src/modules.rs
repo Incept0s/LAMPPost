@@ -1,6 +1,6 @@
 //! The five modules and how to see whether they run.
 //!
-//! Starting and stopping lives in the "lamppost" shell script; the panel only
+//! Starting and stopping lives in the "lamppost" command line tool; the panel only
 //! watches PID files and ports, so anything it does you can do in a terminal.
 use crate::settings::path;
 use std::path::PathBuf;

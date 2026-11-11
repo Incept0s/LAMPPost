@@ -1,6 +1,6 @@
 //! LAMPPost Control Panel - start and stop your local web stack.
 //!
-//! All start/stop logic lives in the "lamppost" shell script next to this
+//! All start/stop logic lives in the "lamppost" command line tool next to this
 //! program; the panel calls it and watches PID files and ports.
 //!
 //! Two processes, on purpose: the tray icon runs on its own (`--tray`) and

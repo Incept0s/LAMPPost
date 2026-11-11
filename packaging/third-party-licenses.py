@@ -103,8 +103,8 @@ def main(output: str) -> None:
     out = []
     out.append("Third-party licences of LAMPPost's programs\n")
     out.append("=" * 43 + "\n\n")
-    out.append("The binaries lamppost-control, lamppost-ftpd, mail-catcher, lamppost-mail\n")
-    out.append(f"and lamppost-logs contain {len(crates)} Rust crates. Their licence notices\n")
+    out.append("The binaries lamppost-control, lamppost, lamppost-ftpd, mail-catcher,\n")
+    out.append(f"lamppost-mail and lamppost-logs contain {len(crates)} Rust crates. Their licence notices\n")
     out.append("follow. Where a crate offers a choice of licences, LAMPPost uses it under\n")
     out.append("the permissive option (MIT or Apache-2.0).\n")
     missing = []

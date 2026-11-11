@@ -6,10 +6,13 @@
 # a package source, so it refuses to run anywhere else:
 #
 #   podman run --rm --sysctl net.ipv4.ip_unprivileged_port_start=21 \
-#       -v "$PWD":/src:ro fedora:43 /src/tests/container/php-versions.sh
+#       -v "$PWD":/src:ro -v <folder with the tools>:/tools:ro \
+#       fedora:43 /src/tests/container/php-versions.sh
 #
-# (also debian:13 and ubuntu:24.04). LAMPPost itself is installed and used
-# by a normal user in there; "pkexec" is replaced by sudo without a password.
+# (also debian:13 and ubuntu:24.04). The tools are LAMPPost's Rust programs
+# (tests/in-containers.sh builds them; LAMPPOST_TOOLS=<folder> elsewhere).
+# LAMPPost itself is installed and used by a normal user in there; "pkexec"
+# is replaced by sudo without a password.
 set -euo pipefail
 
 [ -e /run/.containerenv ] || [ -e /.dockerenv ] || [ -n "${GITHUB_ACTIONS:-}" ] || {
@@ -17,6 +20,7 @@ set -euo pipefail
 [ "$(id -u)" -eq 0 ] || { echo "run it as root inside the container" >&2; exit 1; }
 
 SRC=$(cd "$(dirname "$0")/../.." && pwd)
+TOOLS=${LAMPPOST_TOOLS:-/tools}
 PASSED=0
 ok() { PASSED=$((PASSED + 1)); echo "  ok    $1"; }
 fail() { echo "  FAIL  $1" >&2; exit 1; }
@@ -44,8 +48,11 @@ echo "tester ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/tester
 printf '#!/bin/sh\nexec sudo "$@"\n' > /usr/local/bin/pkexec
 chmod 755 /usr/local/bin/pkexec
 mkdir -p /home/tester/lamppost
-tar -C "$SRC" --exclude=./panel/target --exclude=./.git --exclude=./rpmbuild --exclude=./dist -cf - . |
-    tar -C /home/tester/lamppost -xf -
+tar -C "$SRC" --exclude=./panel/target --exclude=./tools/target --exclude=./.git --exclude=./rpmbuild \
+    --exclude=./dist -cf - . | tar -C /home/tester/lamppost -xf -
+# LAMPPost's Rust programs, prebuilt like in a package (no cargo in here)
+[ -x "$TOOLS/lamppost" ] || fail "no tools in $TOOLS - see the top of this file"
+for f in "$TOOLS"/*; do [ -f "$f" ] && [ -x "$f" ] && cp "$f" /home/tester/lamppost/tools/; done
 chown -R tester: /home/tester/lamppost
 as_user "cd lamppost && ./install.sh --skip-packages" > /tmp/install.log 2>&1 || { tail -20 /tmp/install.log; fail "install.sh"; }
 ok "LAMPPost installs as a normal user"

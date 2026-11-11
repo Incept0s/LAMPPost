@@ -19,9 +19,9 @@ ARCH=$(uname -m)
 
 PANEL=$ROOT/panel/target/release/lamppost-control
 TOOLS=$ROOT/tools/target/release
-if [ ! -x "$PANEL" ] || [ ! -x "$TOOLS/lamppost-ftpd" ]; then
+if [ ! -x "$PANEL" ] || [ ! -x "$TOOLS/lamppost" ]; then
     command -v cargo >/dev/null || { echo "no control panel binary and no cargo to build one" >&2; exit 1; }
-    echo "==> building the control panel, the FTP server and the mail catcher"
+    echo "==> building the control panel, the command line tool and the servers"
     (cd "$ROOT/panel" && cargo build --release)
     (cd "$ROOT/tools" && cargo build --release)
 fi
@@ -35,7 +35,7 @@ install -m755 "$PANEL" "$APPDIR/usr/bin/lamppost-control"
 # from panel/ - the same place the RPM and DEB put it (squashfs stores it once)
 install -Dm755 "$PANEL" "$APPDIR/usr/share/lamppost/panel/lamppost-control"
 # install.sh takes LAMPPost's servers and readers from tools/ the same way
-for tool in lamppost-ftpd mail-catcher lamppost-mail lamppost-logs; do
+for tool in lamppost lamppost-ftpd mail-catcher lamppost-mail lamppost-logs; do
     install -Dm755 "$TOOLS/$tool" "$APPDIR/usr/share/lamppost/tools/$tool"
 done
 cp -a "$ROOT"/{src,templates,htdocs,assets,install.sh,uninstall.sh,README.md,LICENSE,THIRD-PARTY.md} \

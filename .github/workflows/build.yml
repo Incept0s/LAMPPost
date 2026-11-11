@@ -32,7 +32,7 @@ jobs:
         run: cd tools && cargo clippy --release --all-targets -- -D warnings && cargo test --release
 
   tools:
-    # The servers and readers the functional tests run, built once as static
+    # The command line tool, servers and readers the tests run, built once as static
     # (musl) binaries that work on every distribution below - whose own Rust
     # can be older than the code needs.
     runs-on: ubuntu-latest
@@ -47,6 +47,7 @@ jobs:
         with:
           name: lamppost-tools-musl
           path: |
+            tools/target/x86_64-unknown-linux-musl/release/lamppost
             tools/target/x86_64-unknown-linux-musl/release/lamppost-ftpd
             tools/target/x86_64-unknown-linux-musl/release/mail-catcher
             tools/target/x86_64-unknown-linux-musl/release/lamppost-mail
@@ -84,11 +85,11 @@ jobs:
         env:
           LAMPPOST_TOOLS: /opt/lamppost-tools
 
-  php-versions:
-    # "lamppost php add" enables a package source outside the distribution.
-    # Tested for real on every distribution family: LAMPPost is installed in
-    # a container, PHP versions are added, serve pages and are removed again -
-    # this also notices when one of the sources changes.
+  modules:
+    # The modules for real on every distribution family: LAMPPost is
+    # installed in a container, Apache, MariaDB, FTP, the mail catcher and an
+    # on-demand Tomcat are started, checked and stopped with "lamppost".
+    needs: tools
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -100,8 +101,42 @@ jobs:
       options: --sysctl net.ipv4.ip_unprivileged_port_start=21
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: lamppost-tools-musl
+          path: /opt/lamppost-tools
+      - run: chmod 755 /opt/lamppost-tools/*
+      - name: Start, check and stop the modules
+        run: tests/container/modules.sh
+        env:
+          LAMPPOST_TOOLS: /opt/lamppost-tools
+
+  php-versions:
+    # "lamppost php add" enables a package source outside the distribution.
+    # Tested for real on every distribution family: LAMPPost is installed in
+    # a container, PHP versions are added, serve pages and are removed again -
+    # this also notices when one of the sources changes.
+    needs: tools
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["fedora:43", "debian:13", "ubuntu:24.04"]
+    container:
+      image: ${{ matrix.image }}
+      # ports from 21 up for a normal user, as install.sh sets up on a real system
+      options: --sysctl net.ipv4.ip_unprivileged_port_start=21
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: lamppost-tools-musl
+          path: /opt/lamppost-tools
+      - run: chmod 755 /opt/lamppost-tools/*
       - name: Add, use and remove PHP versions
         run: tests/container/php-versions.sh
+        env:
+          LAMPPOST_TOOLS: /opt/lamppost-tools
 
   rpm:
     # built on the oldest supported Fedora: an RPM built on a newer one needs its

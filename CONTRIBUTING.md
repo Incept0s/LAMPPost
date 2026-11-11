@@ -44,7 +44,7 @@ issue too. Bad wording is a bug.
   (official images in rootless Podman, because no distribution package can be
   used) and the optional official Node.js builds of the Apps addon.
 * Anything that needs a permanent root helper or a passwordless polkit rule.
-* Windows and macOS support.
+* Windows support.
 
 ## Development
 
@@ -54,6 +54,8 @@ cd lamppost
 ./install.sh            # installs into /opt/lamppost
 ./install.sh --with-db --with-node   # with both addons
 make lint               # before every commit
+make test               # the functional tests (tests/*.sh), no root needed
+make test-containers MODULES=1 PHP=1   # also with real servers, on Fedora, Debian, Ubuntu
 make rpm                # build an RPM locally
 make deb                # build a .deb (uses a Debian container when needed)
 make appimage           # build an AppImage

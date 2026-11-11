@@ -102,12 +102,13 @@ cd lamppost
 ./install.sh
 ```
 
-The control panel, the FTP server, the mail catcher and the `lamppost mail`
-and `lamppost logs` readers are Rust programs, so `cargo` is needed to build
-them (`sudo dnf install cargo` or `sudo apt install cargo`, or
-[rustup](https://rustup.rs) if your distribution's Rust is older than 1.88).
-Without it Apache, MariaDB and Tomcat still work from the terminal; the
-window, FTP and the mail catcher are missing.
+The `lamppost` command line tool, the control panel, the FTP server, the mail
+catcher and the `lamppost mail` and `lamppost logs` readers are Rust programs,
+so `cargo` is needed to build them (`sudo dnf install cargo` or `sudo apt
+install cargo`, or [rustup](https://rustup.rs) if your distribution's Rust is
+older than 1.88). Without it `./install.sh` stops before it changes
+anything; the packages, the AppImage and the macOS download bring the
+programs prebuilt.
 
 Running `./install.sh` again is safe: it updates the program files and keeps
 your configuration, databases and everything in `htdocs`. To update after a
@@ -566,8 +567,8 @@ can run at a time. Both can stay installed.
   finds Apache, PHP-FPM, MariaDB, Tomcat and phpMyAdmin wherever the system
   keeps them, and the Apache module list is generated for the Apache you have.
 * **The panel is a viewer.** All start/stop logic lives in the `lamppost`
-  shell script; the panel calls it and watches PID files and ports. Anything
-  the panel can do, you can do from a terminal.
+  command line tool; the panel calls it and watches PID files and ports.
+  Anything the panel can do, you can do from a terminal.
 * **The tray icon is its own process.** Closing the window really closes it
   (Wayland does not let a window hide itself), and `lamppost-control --tray`
   keeps LAMPPost in the top bar using about 9 MB, with no graphics stack at
@@ -590,9 +591,9 @@ Version 2.0: the lamppost-db and lamppost-node addons.
 | Packages | RPM, DEB and AppImage, and the macOS download, built by CI for every tagged release |
 | Not planned | Flatpak (a sandbox cannot control host services), Windows |
 
-The control panel, the FTP server, the mail catcher and the readers are
-written in Rust, which is what makes the single-file AppImage and the
-dependency-free packages possible.
+The command line tool, the control panel, the FTP server, the mail catcher
+and the readers are written in Rust, which is what makes the single-file
+AppImage and the dependency-free packages possible.
 
 ## Contributing
 

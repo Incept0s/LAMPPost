@@ -19,7 +19,7 @@ ARCH=$(dpkg --print-architecture)
 
 PANEL=${CARGO_TARGET_DIR:-$ROOT/panel/target}/release/lamppost-control
 TOOLS=${CARGO_TARGET_DIR:-$ROOT/tools/target}/release
-if [ ! -x "$PANEL" ] || [ ! -x "$TOOLS/lamppost-ftpd" ]; then
+if [ ! -x "$PANEL" ] || [ ! -x "$TOOLS/lamppost" ]; then
     command -v cargo >/dev/null || { echo "no control panel binary and no cargo to build one" >&2; exit 1; }
     # Debian's own cargo can be older than the dependencies need; rustup works
     have=$(rustc --version | awk '{print $2}')
@@ -29,7 +29,7 @@ if [ ! -x "$PANEL" ] || [ ! -x "$TOOLS/lamppost-ftpd" ]; then
         echo "Install a current toolchain: https://rustup.rs" >&2
         exit 1
     fi
-    echo "==> building the control panel, the FTP server and the mail catcher"
+    echo "==> building the control panel, the command line tool and the servers"
     (cd "$ROOT/panel" && cargo build --release)
     (cd "$ROOT/tools" && cargo build --release)
 fi
@@ -41,7 +41,7 @@ install -d "$STAGE/DEBIAN" "$STAGE/usr/share/lamppost" "$STAGE/usr/bin" \
 cp -a "$ROOT"/{src,templates,htdocs,assets,install.sh,uninstall.sh,README.md,LICENSE,THIRD-PARTY.md} \
       "$STAGE/usr/share/lamppost/"
 install -Dm755 "$PANEL" "$STAGE/usr/share/lamppost/panel/lamppost-control"
-for tool in lamppost-ftpd mail-catcher lamppost-mail lamppost-logs; do
+for tool in lamppost lamppost-ftpd mail-catcher lamppost-mail lamppost-logs; do
     install -Dm755 "$TOOLS/$tool" "$STAGE/usr/share/lamppost/tools/$tool"
 done
 install -Dm755 "$ROOT/packaging/lamppost-setup" "$STAGE/usr/bin/lamppost-setup"

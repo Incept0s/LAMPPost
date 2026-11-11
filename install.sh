@@ -198,6 +198,12 @@ if [ "$UPDATE" -eq 1 ]; then
 elif [ -x "$PREFIX/lamppost" ] && "$PREFIX/lamppost" status 2>/dev/null | grep -q running; then
     die "LAMPPost modules are running - stop them first:  $PREFIX/lamppost stop"
 fi
+# the command line tool is a Rust program (tools/): prebuilt in a package, or
+# built here - checked before anything is changed
+if [ ! -x "$SRC/tools/lamppost" ] && [ ! -x "$SRC/tools/target/release/lamppost" ] &&
+   ! command -v cargo >/dev/null 2>&1; then
+    die "the command line tool is not built and there is no Rust toolchain to build it - install Rust (cargo) and run this again, or use a package"
+fi
 
 if [ "$SKIP_PACKAGES" -eq 0 ]; then
     say "Checking packages"
@@ -423,40 +429,34 @@ else
 fi
 # leftovers of the old Python control panel
 rm -rf "$PREFIX/panel" "$PREFIX/fonts"
-put "$SRC/src/lamppost" "$PREFIX/lamppost" 755
 put "$SRC/src/distro.sh" "$PREFIX/distro.sh" 644
 put "$SRC/src/addon-lib.sh" "$PREFIX/addon-lib.sh" 644
 put "$SRC/src/php-versions.sh" "$PREFIX/php-versions.sh" 644
 # signing keys of the package sources "lamppost php add" can enable
 mkdir -p "$PREFIX/php/keys"
 for key in "$SRC"/src/php-keys/*; do put "$key" "$PREFIX/php/keys/$(basename "$key")" 644; done
-# The FTP server, the mail catcher and the mail and log readers are Rust
-# programs too (tools/): prebuilt in a package, or built here.
-TOOLS=(ftp/lamppost-ftpd mail/mail-catcher mail/lamppost-mail lamppost-logs)
+# The command line tool, the FTP server, the mail catcher and the mail and
+# log readers are Rust programs (tools/): prebuilt in a package, or built here.
+TOOLS=(lamppost ftp/lamppost-ftpd mail/mail-catcher mail/lamppost-mail lamppost-logs)
 TOOLS_DIR=""
 for candidate in "$SRC/tools" "$SRC/tools/target/release"; do
-    [ -x "$candidate/lamppost-ftpd" ] && TOOLS_DIR=$candidate && break
+    [ -x "$candidate/lamppost" ] && TOOLS_DIR=$candidate && break
 done
 if [ -z "$TOOLS_DIR" ] && command -v cargo >/dev/null 2>&1 && [ -f "$SRC/tools/Cargo.toml" ]; then
-    say "Building the FTP server, the mail catcher and the readers (cargo build --release)"
+    say "Building the command line tool, the FTP server, the mail catcher and the readers (cargo build --release)"
     if (cd "$SRC/tools" && cargo build --release); then
         TOOLS_DIR=$SRC/tools/target/release
     fi
 fi
-if [ -n "$TOOLS_DIR" ]; then
-    for tool in "${TOOLS[@]}"; do
-        put "$TOOLS_DIR/$(basename "$tool")" "$PREFIX/$tool" 755
-        if [ "$LAMPPOST_OS" = macos ]; then
-            # as for the panel's app: no quarantine flag, an ad-hoc signature
-            xattr -d com.apple.quarantine "$PREFIX/$tool" 2>/dev/null || true
-            codesign --force --sign - "$PREFIX/$tool" >/dev/null 2>&1 || true
-        fi
-    done
-else
-    say "Note: no prebuilt FTP server and mail catcher, and no Rust toolchain to build them."
-    say "      Apache, MariaDB and Tomcat work; for FTP, the mail catcher, \"lamppost logs\""
-    say "      and \"lamppost mail\" install Rust (cargo) and run this again, or use a package."
-fi
+[ -n "$TOOLS_DIR" ] || die "could not build the command line tool (cargo build --release in $SRC/tools)"
+for tool in "${TOOLS[@]}"; do
+    put "$TOOLS_DIR/$(basename "$tool")" "$PREFIX/$tool" 755
+    if [ "$LAMPPOST_OS" = macos ]; then
+        # as for the panel's app: no quarantine flag, an ad-hoc signature
+        xattr -d com.apple.quarantine "$PREFIX/$tool" 2>/dev/null || true
+        codesign --force --sign - "$PREFIX/$tool" >/dev/null 2>&1 || true
+    fi
+done
 # leftovers of the Python versions of these programs (2.0 and older)
 rm -f "$PREFIX/lib/lamppost_power.py"
 rm -rf "$PREFIX/lib/__pycache__" "$PREFIX/python"

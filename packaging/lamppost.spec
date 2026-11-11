@@ -104,7 +104,7 @@ Fedora's side-by-side packages or from nodejs.org.
 cd panel
 cargo build --release
 cd ..
-# the FTP server, the mail catcher and the mail and log readers
+# the command line tool, the FTP server, the mail catcher and the readers
 cd tools
 cargo build --release
 cd ..
@@ -117,7 +117,7 @@ cp -a src templates htdocs assets install.sh uninstall.sh README.md LICENSE THIR
       %{buildroot}%{_datadir}/%{appname}/
 install -Dpm0755 panel/target/release/lamppost-control \
       %{buildroot}%{_datadir}/%{appname}/panel/lamppost-control
-for tool in lamppost-ftpd mail-catcher lamppost-mail lamppost-logs; do
+for tool in lamppost lamppost-ftpd mail-catcher lamppost-mail lamppost-logs; do
     install -Dpm0755 tools/target/release/$tool %{buildroot}%{_datadir}/%{appname}/tools/$tool
 done
 install -Dpm0755 packaging/lamppost-setup %{buildroot}%{_bindir}/lamppost-setup
