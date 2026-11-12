@@ -32,7 +32,7 @@ fi
 BIN=$ROOT/build/macos/bin
 mkdir -p "$BIN"
 # crate folder:binary
-PROGRAMS=(panel:lamppost-control tools:lamppost tools:lamppost-ftpd tools:mail-catcher tools:lamppost-mail tools:lamppost-logs)
+PROGRAMS=(panel:lamppost-control tools:lamppost tools:lamppost-db tools:lamppost-node tools:lamppost-ftpd tools:mail-catcher tools:lamppost-mail tools:lamppost-logs)
 if [ ${#targets[@]} -eq 2 ]; then
     for target in "${targets[@]}"; do
         (cd "$ROOT/panel" && cargo build --release --target "$target")
@@ -62,7 +62,7 @@ cp -R "$ROOT/packaging/macos" "$STAGE/packaging/macos"
 # install.sh takes prebuilt programs from panel/ and tools/ before it tries
 # to build them
 install -m 755 "$BIN/lamppost-control" "$STAGE/panel/lamppost-control"
-for tool in lamppost lamppost-ftpd mail-catcher lamppost-mail lamppost-logs; do
+for tool in lamppost lamppost-db lamppost-node lamppost-ftpd mail-catcher lamppost-mail lamppost-logs; do
     install -m 755 "$BIN/$tool" "$STAGE/tools/$tool"
 done
 # licence notices of the crates compiled into these programs

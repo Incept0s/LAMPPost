@@ -234,3 +234,69 @@ Asked for by the user: LAMPPost's bash scripts rewritten in Rust, in phases
    prebuilt or buildable `lamppost` before it changes anything. The packages,
    the AppImage and the macOS download ship it prebuilt; the container tests
    copy the static (musl) build into the source tree like a package.
+
+## PHP versions in Rust (2026-11-11)
+
+Phase 2 of the bash rewrite: `src/php-versions.sh` became
+`tools/src/php_versions.rs` (in the crate's library, so the panel could use
+it), called by `lamppost php`, `lamppost __root-php` and Apache's start and
+stop. The bash bridge of phase 1 is gone.
+
+1. **Proved like phase 1**: `tests/php.sh` (43 checks, no root, nothing
+   installed) and the exact checks added to `tests/container/php-versions.sh`
+   passed with the shell version first; the Rust version passes them, and
+   printed byte for byte the same for 22 commands on a real installation.
+2. **The root step is unchanged in what it accepts and writes**: a verb and
+   a version that matches the pattern, the same repository, pin and key
+   files with the same contents and modes, the same `dnf`, `apt-get`,
+   `apt-cache`, `dpkg-query`, `rpm`, `update-alternatives` and `systemctl`
+   calls. Files are written natively (`install -m` became a fresh file with
+   that mode; links are never written through).
+3. **Two deliberate differences**: names (folders in `versions.ini`, folders
+   of htdocs) are sorted by bytes, not by the locale the shell's `sort` and
+   globs used - only odd names (capitals, punctuation) can come out in
+   another order. And the last line of a hand-written `versions.ini` counts
+   even without a newline at its end (the shell's `read` dropped it).
+4. **macOS** (Homebrew's `php@<version>`, no root) is the same code path
+   with other paths; it is compile-checked and unit-tested here, not run -
+   the macOS CI job does not add PHP versions.
+
+## The addons in Rust (2026-11-12)
+
+Phases 3 and 4 of the bash rewrite: `addons/db/bin/lamppost-db` with its
+eight `engines/*.sh`, `addons/node/bin/lamppost-node` and `src/addon-lib.sh`
+became `tools/src/bin/lamppost-db/` (`main.rs`, `engines.rs`),
+`tools/src/bin/lamppost-node.rs` and `tools/src/addon.rs`. What is left in
+bash: `install.sh`, `uninstall.sh`, `src/distro.sh` (theirs), the packaging
+scripts and the tests.
+
+1. **Proved like the phases before**: `tests/db.sh` (83 checks),
+   `tests/node.sh` (69) and `tests/container/databases.sh` passed with the
+   shell versions first (the container test on Fedora 43, Debian 13 and
+   Ubuntu 24.04), then with the Rust ones. A whole lamppost-db session with
+   real PostgreSQL, MariaDB and SQLite instances on this machine printed the
+   same with both, paths and times normalised.
+2. **Still one addon program each**, in `<addon>/bin/` as before: `lamppost
+   db|app` hands over to it after checking `api = 1`. It finds the prefix
+   from the path it was started by (a package links the addon into the
+   prefix, so the real path would lead to /usr/share). The addon packages
+   carry the binary and so are no longer architecture-independent;
+   `install.sh --with-<addon>` copies it from the tools it installs.
+3. **The engines are one enum** with the shell drivers' functions as
+   methods. External programs stay where they did the work: the servers and
+   their tools, `gzip`/`gunzip` for the dumps, `podman`, `npm`, `curl` and
+   `tar` for Node.js downloads, `sha256sum`/`shasum`. Apps still run under
+   `bash -c` (their command is a shell command line, and that bash, leading
+   the process group, is what "running" checks).
+4. **A program now reaps its own children**: a server it started itself
+   (a backup starts a stopped MariaDB) is collected in `pid_alive`, as the
+   shell collected its background jobs - found by the side-by-side run,
+   where the first Rust version waited 60 s for a zombie to "stop".
+5. **One shell bug fixed on purpose**: `container.sh` defined a `podman`
+   function, so `command -v podman` always succeeded and "Podman is not
+   installed" could never be said. The container test checks the message.
+6. **nodejs.org's release list** is read by a small JSON reader in
+   `tools/src/json.rs` instead of Python. `lamppost app nodes` lists the
+   distribution's newer versions by major (the shell's awk printed them in
+   hash order). On macOS the installer still uses Homebrew's python3 to
+   start the tray icon (`DETACH` in `distro.sh`); nothing after it does.

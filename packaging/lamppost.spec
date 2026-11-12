@@ -61,7 +61,6 @@ normal user to create your personal instance in /opt/lamppost.
 
 %package db
 Summary:        Database instances for LAMPPost: PostgreSQL, SQLite, MariaDB, Valkey, MySQL, MongoDB
-BuildArch:      noarch
 Requires:       lamppost >= %{version}
 Requires:       postgresql-server
 Requires:       postgresql
@@ -82,7 +81,6 @@ in rootless Podman. Everything listens on 127.0.0.1 only.
 
 %package node
 Summary:        Vite and npm dev servers for LAMPPost
-BuildArch:      noarch
 Requires:       lamppost >= %{version}
 Requires:       nodejs
 Requires:       npm
@@ -127,6 +125,9 @@ install -Dpm0644 assets/lamppost.svg \
 # the addons (subpackages); /opt/lamppost/addons/<addon> links here
 install -d %{buildroot}%{_datadir}/%{appname}/addons
 cp -a addons/db addons/node %{buildroot}%{_datadir}/%{appname}/addons/
+for addon in db node; do
+    install -Dpm0755 tools/target/release/lamppost-$addon %{buildroot}%{_datadir}/%{appname}/addons/$addon/bin/lamppost-$addon
+done
 
 %post
 # ports from 21 upwards for normal programs (see the file for details)

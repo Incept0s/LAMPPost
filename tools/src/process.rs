@@ -88,8 +88,17 @@ fn procargs_arguments(buffer: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// Does the process still exist (a zombie too)?
+/// Does the process still exist? A child of this program that has exited is
+/// collected first (as the shell does by itself); another program's zombie
+/// still counts.
 pub fn pid_alive(pid: &str) -> bool {
+    if let Ok(number) = pid.parse::<libc::pid_t>()
+        && number > 0
+    {
+        // SAFETY: WNOHANG never blocks; for a process that is not our child
+        // waitpid only fails with ECHILD
+        unsafe { libc::waitpid(number, std::ptr::null_mut(), libc::WNOHANG) };
+    }
     if cfg!(target_os = "macos") {
         let Ok(pid) = pid.parse::<libc::pid_t>() else { return false };
         // SAFETY: signal 0 only checks that the process exists

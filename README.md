@@ -146,7 +146,8 @@ What is different from Linux:
   the tray icon is on Linux; Config › "Start the tray icon at login" adds a
   launch agent in `~/Library/LaunchAgents`.
 * **The FTP server and the mail catcher** are LAMPPost's own Rust programs,
-  as on Linux, so they need nothing from Homebrew or pip. (Up to 2.0 they
+  as on Linux (like `lamppost` itself and the addons), so they need nothing
+  from Homebrew or pip. (Up to 2.0 they
   were Python programs with packages from pip in `/opt/lamppost/python`; an
   update removes that folder.)
 * **Updates** (the Updates dialog, or `brew upgrade`) are Homebrew's.

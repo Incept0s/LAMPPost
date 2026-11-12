@@ -19,21 +19,25 @@ issue too. Bad wording is a bug.
 
 ## Sending a patch
 
-1. `make lint` must pass (it runs `bash -n`, `shellcheck`, compiles the Python
-   servers and builds the Rust control panel).
+1. `make lint` and `make test` must pass (`bash -n` and `shellcheck` for the
+   installer and the tests, clippy and the unit tests of the Rust programs,
+   then the functional tests in `tests/`).
 2. Test on a real Fedora or Debian machine and say in the pull request what
    you tested.
-3. Match the surrounding style: plain Python, no new dependencies, comments
-   that explain *why* rather than what.
+3. Match the surrounding style: plain Rust (plain bash for `install.sh` and
+   `uninstall.sh`), no new dependencies, comments that explain *why* rather
+   than what. A change to what a command prints or does comes with a test.
 4. One change per pull request.
 
 ## Things that are welcome
 
-* More database engines for lamppost-db: one file in `addons/db/engines/`
-  with the functions listed at the top of `addons/db/bin/lamppost-db`.
+* More database engines for lamppost-db: one more case in
+  `tools/src/bin/lamppost-db/engines.rs`, and its checks in
+  `tests/container/databases.sh`.
 
-* Support for more distributions: add the paths to `src/distro.sh` and the
-  package names to `install.sh` and `panel/src/packages.rs`.
+* Support for more distributions: add the paths to `tools/src/distro.rs` and
+  `src/distro.sh` (the installer's copy; `tests/cli.sh` checks that both
+  agree) and the package names to `install.sh` and `panel/src/packages.rs`.
 * Translations of the control panel.
 * Testing on RHEL-family and Ubuntu systems.
 

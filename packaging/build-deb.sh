@@ -127,7 +127,7 @@ dpkg-deb --build --root-owner-group "$STAGE" "$PACKAGE" >/dev/null
 echo "==> $PACKAGE"
 dpkg-deb --info "$PACKAGE" | sed -n '2,8p'
 
-# --- the addons: lamppost-db and lamppost-node (architecture: all) ----------------
+# --- the addons: lamppost-db and lamppost-node (their programs are built here) ----
 # Their files go to /usr/share/lamppost/addons/<addon>; /opt/lamppost/addons/<addon>
 # links there. /opt/lamppost belongs to the user who ran lamppost-setup, so
 # the link is made here when it exists already, and by lamppost-setup if not.
@@ -137,13 +137,14 @@ build_addon() {  # <addon> <depends> <recommends> <summary> <description...>
     stage=$(mktemp -d)
     install -d "$stage/DEBIAN" "$stage/usr/share/lamppost/addons" "$stage/usr/share/doc/lamppost-$addon"
     cp -a "$ROOT/addons/$addon" "$stage/usr/share/lamppost/addons/$addon"
+    install -Dm755 "$TOOLS/lamppost-$addon" "$stage/usr/share/lamppost/addons/$addon/bin/lamppost-$addon"
     install -Dm644 "$ROOT/LICENSE" "$stage/usr/share/doc/lamppost-$addon/copyright"
     {
         echo "Package: lamppost-$addon"
         echo "Version: $VERSION"
         echo "Section: web"
         echo "Priority: optional"
-        echo "Architecture: all"
+        echo "Architecture: $ARCH"
         echo "Maintainer: Incept0s <noreply@users.noreply.github.com>"
         echo "Installed-Size: $(du -ks "$stage" | cut -f1)"
         echo "Depends: $depends"
@@ -172,9 +173,9 @@ fi
 exit 0
 EOF
     chmod 755 "$stage/DEBIAN/postinst" "$stage/DEBIAN/postrm"
-    dpkg-deb --build --root-owner-group "$stage" "$OUT/lamppost-${addon}_${VERSION}_all.deb" >/dev/null
+    dpkg-deb --build --root-owner-group "$stage" "$OUT/lamppost-${addon}_${VERSION}_${ARCH}.deb" >/dev/null
     rm -rf "$stage"
-    echo "==> $OUT/lamppost-${addon}_${VERSION}_all.deb"
+    echo "==> $OUT/lamppost-${addon}_${VERSION}_${ARCH}.deb"
 }
 
 build_addon db "lamppost (>= $VERSION)" \

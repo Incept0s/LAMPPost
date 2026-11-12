@@ -1,8 +1,9 @@
 #!/bin/bash
 # Where this system keeps the programs LAMPPost starts.
 #
-# Sourced by the "lamppost" command line tool, by install.sh and by the
-# addons. Fedora, Debian and Homebrew (macOS) put the same software in
+# Sourced by install.sh and uninstall.sh; LAMPPost's Rust programs (tools/)
+# find the same in tools/src/distro.rs, and tests/cli.sh checks that the two
+# agree. Fedora, Debian and Homebrew (macOS) put the same software in
 # different places, so everything that differs is detected here instead of
 # being hard-coded. The second half has the few helpers whose commands differ
 # between Linux and macOS (process command lines, listening ports, sed -i ...).

@@ -7,6 +7,7 @@
 #
 #   tests/in-containers.sh                 "make test" on Fedora, Debian, Ubuntu
 #   tests/in-containers.sh --modules       also tests/container/modules.sh
+#   tests/in-containers.sh --databases     also tests/container/databases.sh
 #   tests/in-containers.sh --php           also tests/container/php-versions.sh
 #   tests/in-containers.sh fedora:43       only that image
 set -uo pipefail
@@ -18,8 +19,9 @@ IMAGES=()
 for arg in "$@"; do
     case "$arg" in
         --modules) CONTAINER_TESTS+=(modules) ;;
+        --databases) CONTAINER_TESTS+=(databases) ;;
         --php) CONTAINER_TESTS+=(php-versions) ;;
-        -*) echo "Usage: tests/in-containers.sh [--modules] [--php] [image...]" >&2; exit 2 ;;
+        -*) echo "Usage: tests/in-containers.sh [--modules] [--databases] [--php] [image...]" >&2; exit 2 ;;
         *) IMAGES+=("$arg") ;;
     esac
 done
@@ -37,24 +39,25 @@ SETUP='
 set -e
 if command -v dnf >/dev/null; then
     dnf -y -q install --setopt=install_weak_deps=False make findutils util-linux iproute procps-ng \
-        python3 php-cli curl valkey >/dev/null 2>&1
+        python3 php-cli curl valkey sqlite >/dev/null 2>&1
 else
     apt-get update -qq >/dev/null
     DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends make iproute2 procps \
-        python3 php-cli curl ca-certificates valkey-server valkey-tools >/dev/null 2>&1
+        python3 php-cli curl ca-certificates valkey-server valkey-tools sqlite3 >/dev/null 2>&1
 fi
 mkdir /work && cd /src && cp -r Makefile src htdocs tests addons /work && cd /work && LAMPPOST_TOOLS=/tools make test'
 
 failed=0
 for image in "${IMAGES[@]}"; do
     echo "=== $image: make test"
-    "$ENGINE" run --rm -v "$ROOT":/src:ro,Z -v "$LAMPPOST_TOOLS":/tools:ro,Z "$image" bash -c "$SETUP" 2>&1 | grep -v '^  ok  ' || true
+    # (no "|| true" after the pipe: it would replace the exit status checked below)
+    "$ENGINE" run --rm -v "$ROOT":/src:ro,z -v "$LAMPPOST_TOOLS":/tools:ro,z "$image" bash -c "$SETUP" 2>&1 | grep -v '^  ok  '
     [ "${PIPESTATUS[0]}" -eq 0 ] || { echo "=== $image: FAILED"; failed=1; }
     for test in "${CONTAINER_TESTS[@]}"; do
         echo "=== $image: tests/container/$test.sh"
-        "$ENGINE" run --rm --sysctl net.ipv4.ip_unprivileged_port_start=21 -v "$ROOT":/src:ro,Z \
-            -v "$LAMPPOST_TOOLS":/tools:ro,Z "$image" \
-            /src/tests/container/$test.sh 2>&1 | grep -v '^  ok  ' | grep -v '==>' || true
+        "$ENGINE" run --rm --sysctl net.ipv4.ip_unprivileged_port_start=21 -v "$ROOT":/src:ro,z \
+            -v "$LAMPPOST_TOOLS":/tools:ro,z "$image" \
+            /src/tests/container/$test.sh 2>&1 | grep -v '^  ok  ' | grep -v '==>'
         [ "${PIPESTATUS[0]}" -eq 0 ] || { echo "=== $image: FAILED"; failed=1; }
     done
 done

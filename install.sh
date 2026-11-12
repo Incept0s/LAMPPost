@@ -430,8 +430,6 @@ fi
 # leftovers of the old Python control panel
 rm -rf "$PREFIX/panel" "$PREFIX/fonts"
 put "$SRC/src/distro.sh" "$PREFIX/distro.sh" 644
-put "$SRC/src/addon-lib.sh" "$PREFIX/addon-lib.sh" 644
-put "$SRC/src/php-versions.sh" "$PREFIX/php-versions.sh" 644
 # signing keys of the package sources "lamppost php add" can enable
 mkdir -p "$PREFIX/php/keys"
 for key in "$SRC"/src/php-keys/*; do put "$key" "$PREFIX/php/keys/$(basename "$key")" 644; done
@@ -457,6 +455,8 @@ for tool in "${TOOLS[@]}"; do
         codesign --force --sign - "$PREFIX/$tool" >/dev/null 2>&1 || true
     fi
 done
+# leftovers of the shell versions of "lamppost" and "lamppost php"
+rm -f "$PREFIX/php-versions.sh" "$PREFIX/addon-lib.sh"
 # leftovers of the Python versions of these programs (2.0 and older)
 rm -f "$PREFIX/lib/lamppost_power.py"
 rm -rf "$PREFIX/lib/__pycache__" "$PREFIX/python"
@@ -500,7 +500,12 @@ for addon in db node; do
             say "Installing the lamppost-$addon addon"
             rm -rf "$target.new"
             cp -a "$SRC/addons/$addon" "$target.new" && rm -rf "$target" && mv "$target.new" "$target"
-            for f in "$target"/bin/*; do fix_shebang "$f"; done
+            # its program is one of LAMPPost's Rust programs (tools/)
+            mkdir -p "$target/bin" && put "$TOOLS_DIR/lamppost-$addon" "$target/bin/lamppost-$addon" 755
+            if [ "$LAMPPOST_OS" = macos ]; then
+                xattr -d com.apple.quarantine "$target/bin/lamppost-$addon" 2>/dev/null || true
+                codesign --force --sign - "$target/bin/lamppost-$addon" >/dev/null 2>&1 || true
+            fi
         fi
     fi
 done

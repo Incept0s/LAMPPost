@@ -5,7 +5,6 @@ VERSION := 2.0
 NAME    := lamppost
 TARBALL := $(NAME)-$(VERSION).tar.gz
 TOPDIR  := $(CURDIR)/rpmbuild
-ADDON_SCRIPTS := $(wildcard addons/*/bin/* addons/*/engines/*.sh)
 # tests/in-containers.sh is the runner for the others, not a test itself
 TESTS := $(filter-out tests/in-containers.sh,$(wildcard tests/*.sh))
 # run as root inside a throw-away container only (see their headers)
@@ -35,11 +34,11 @@ uninstall:
 	./uninstall.sh
 
 lint:
-	bash -n install.sh uninstall.sh src/distro.sh src/addon-lib.sh src/php-versions.sh $(ADDON_SCRIPTS) $(TESTS) $(CONTAINER_TESTS) tests/in-containers.sh
+	bash -n install.sh uninstall.sh src/distro.sh $(TESTS) $(CONTAINER_TESTS) tests/in-containers.sh
 	cd panel && cargo build --release --quiet
 	cd tools && cargo clippy --release --quiet --all-targets -- -D warnings && cargo test --release --quiet
 	@if command -v shellcheck >/dev/null; then \
-	    shellcheck -S warning -x install.sh uninstall.sh src/distro.sh src/addon-lib.sh src/php-versions.sh $(ADDON_SCRIPTS) $(TESTS) $(CONTAINER_TESTS) tests/in-containers.sh; \
+	    shellcheck -S warning -x install.sh uninstall.sh src/distro.sh $(TESTS) $(CONTAINER_TESTS) tests/in-containers.sh; \
 	else echo "shellcheck not installed - skipped"; fi
 	@if command -v php >/dev/null; then \
 	    php -l htdocs/index.php > /dev/null && php -l htdocs/dashboard/index.php > /dev/null && \
@@ -53,10 +52,10 @@ lint:
 test: tools
 	@for t in $(TESTS); do echo "== $$t"; bash $$t || exit 1; done
 
-# add MODULES=1 for tests/container/modules.sh, PHP=1 for tests/container/php-versions.sh
+# add MODULES=1, DATABASES=1 or PHP=1 for tests/container/modules.sh, databases.sh, php-versions.sh
 # (slow: they install LAMPPost)
 test-containers:
-	tests/in-containers.sh $(if $(MODULES),--modules) $(if $(PHP),--php)
+	tests/in-containers.sh $(if $(MODULES),--modules) $(if $(DATABASES),--databases) $(if $(PHP),--php)
 
 tarball:
 	@mkdir -p $(TOPDIR)/SOURCES

@@ -56,6 +56,17 @@ All notable changes to this project are documented here. The format follows
   `tests/container/modules.sh` (40 checks, CI and `make test-containers
   MODULES=1`): Apache, MariaDB, FTP and the mail catcher for real, a port in
   use, and Tomcat installed with `lamppost install` and started.
+* `tests/php.sh` (43 checks, in `make test`): `lamppost php` without
+  installing anything - the checks and their messages, `php/versions.ini`
+  read and written, the generated Apache configuration, `list --ini`.
+  `tests/container/php-versions.sh` now also checks the generated files and
+  the messages of `add` and `remove` exactly.
+* `tests/db.sh` (83 checks) and `tests/node.sh` (69 checks) in `make test`:
+  lamppost-db with SQLite and stand-in servers, lamppost-node with stand-ins
+  for node and npm, no network. `tests/container/databases.sh` (CI and
+  `make test-containers DATABASES=1`): PostgreSQL, MariaDB and Valkey for
+  real - their generated configuration, backup and restore, a port in use,
+  log rotation, a cluster of another major version.
 * `make test` and a CI job that runs the functional tests (`tests/*.sh`) on
   Fedora 43, Debian 13 and Ubuntu 24.04: the mail catcher is started, mails
   are sent, read and deleted through the tool and the page, and it is stopped.
@@ -65,7 +76,14 @@ All notable changes to this project are documented here. The format follows
   script: the same commands, options, output and exit codes, so the control
   panel and your scripts work unchanged. Starting no longer needs a shell or
   Python anywhere (macOS used Python to put servers in a session of their
-  own). `lamppost php` still runs `src/php-versions.sh`.
+  own). `lamppost php` is part of it too: the same commands, messages,
+  package sources and files as before (`src/php-versions.sh` is gone).
+* **The addons' `lamppost db` and `lamppost app` are Rust programs** too
+  (`tools/`), with the same commands, output and files: every engine of
+  lamppost-db, and lamppost-node with its Node.js versions. `lamppost app
+  nodes` no longer needs Python to read nodejs.org's release list. The addon
+  packages carry their program, so they are built per architecture now
+  (`lamppost-db_2.0_amd64.deb` instead of `_all`).
 * Installing from source needs Rust's `cargo` now for the command line tool
   too; without it `./install.sh` says so before it changes anything.
 * **The FTP server, the mail catcher, `lamppost mail` and `lamppost logs` are
@@ -89,6 +107,10 @@ All notable changes to this project are documented here. The format follows
   opens the folder, as before.
 
 ### Fixed
+* Without Podman, creating a MySQL (Linux) or MongoDB instance now says that
+  Podman is missing. It used to go on, fail at "Downloading" and move a
+  half-made instance to the trash: the shell version's `podman` helper made
+  its check for the `podman` command always succeed.
 * The tray icon could be missing after logging in: it started before GNOME's
   AppIndicator extension was ready and gave up. It now tries again every 2 s
   for a minute.

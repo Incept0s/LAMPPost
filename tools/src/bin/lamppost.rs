@@ -4,9 +4,9 @@
 //! does, so its options, output and exit codes are those of the shell script
 //! it replaces (tests/cli.sh, tests/container/modules.sh).
 //!
-//! "lamppost php" is still src/php-versions.sh, run by bash with the three
-//! helpers it takes from here (read_pid, pid_is, is_running).
+//! "lamppost php" is lamppost_tools::php_versions.
 use lamppost_tools::distro::{self, Distro};
+use lamppost_tools::php_versions::PhpVersions;
 use lamppost_tools::process::{self, detach, pid_alive, pid_is, port_listening, read_pid};
 use std::ffi::OsString;
 use std::fs::OpenOptions;
@@ -38,24 +38,6 @@ allows them for every program.
 Exit codes: 0 ok, 1 failed, 2 usage, 3 a module is not installed."#;
 
 const ALL_MODULES: [&str; 5] = ["apache", "mariadb", "ftp", "mail", "tomcat"];
-
-/// What php-versions.sh needs around it: distro.sh, and the helpers it used
-/// to take from the shell script. $1 is the prefix.
-const PHPV_SHELL: &str = r#"set -uo pipefail
-PREFIX=$1; shift
-. "$PREFIX/distro.sh"
-. "$PREFIX/php-versions.sh"
-read_pid() { [ -f "$1" ] && head -n1 "$1" | tr -dc '0-9'; }
-pid_is() {
-    [[ "${1:-}" =~ ^[0-9]+$ ]] || return 1
-    proc_cmdline "$1" | grep -qF -- "$2"
-}
-is_running() {
-    local pid
-    [ "$1" = apache ] || return 1
-    pid=$(read_pid "$PREFIX/apache/logs/httpd.pid") && pid_is "$pid" "$PREFIX/apache/conf/httpd.conf"
-}
-"#;
 
 struct Cli {
     prefix: String,
@@ -105,8 +87,8 @@ fn main() {
             cli.install_modules(&mods)
         }
         "__root-install" => cli.root_install(&words),
-        "php" => cli.php_shell(r#"phpv_cli "$@""#, &args),
-        "__root-php" => cli.php_shell(r#"phpv_root "$@""#, &args),
+        "php" => cli.php().cli(&texts(&words)),
+        "__root-php" => cli.php().root(&texts(&words)),
         "logs" => {
             // the modules', databases' and apps' log files (the panel's viewer uses the same tool)
             cli.hand_over(&format!("{}/lamppost-logs", cli.prefix), &args)
@@ -122,6 +104,10 @@ fn main() {
         }
     };
     std::process::exit(code);
+}
+
+fn texts(words: &[&str]) -> Vec<String> {
+    words.iter().map(|w| w.to_string()).collect()
 }
 
 /// The module names, "all" and XAMPP's names expanded, each once; an unknown
@@ -212,6 +198,10 @@ impl Cli {
             // SAFETY: the program has a single thread
             unsafe { std::env::set_var(name, value) };
         }
+    }
+
+    fn php(&self) -> PhpVersions<'_> {
+        PhpVersions::new(&self.prefix, &self.d)
     }
 
     fn redetect(&mut self) {
@@ -414,11 +404,11 @@ impl Cli {
         }
         // added PHP versions that a folder is set to; Apache starts without them too
         if is_file(&self.path("php/versions.ini")) {
-            self.php_shell(
-                r#"phpv_generate
-phpv_start_used || echo "  Folders set to that PHP version will not work until it starts." >&2"#,
-                &[],
-            );
+            let php = self.php();
+            php.generate();
+            if !php.start_used() {
+                eprintln!("  Folders set to that PHP version will not work until it starts.");
+            }
         }
         remove(&self.path("apache/logs/httpd.pid"));
         if !run(Command::new(&self.d.apache_bin).arg("-f").arg(&conf).args(["-k", "start"])) {
@@ -454,15 +444,8 @@ phpv_start_used || echo "  Folders set to that PHP version will not work until i
         }
         remove(&self.path("tmp/php-fpm.pid"));
         remove(&self.path("tmp/php-fpm.sock"));
-        // the added PHP versions, when one of them runs
-        let added_running = std::fs::read_dir(self.path("tmp")).is_ok_and(|entries| {
-            entries.flatten().any(|e| {
-                let name = e.file_name();
-                let name = name.to_string_lossy();
-                name.starts_with("php-fpm-") && name.ends_with(".pid")
-            })
-        });
-        !added_running || self.php_shell("phpv_stop_all", &[]) == 0
+        // the added PHP versions
+        self.php().stop_all()
     }
 
     // --- MariaDB, the FTP server, the mail catcher -----------------------------
@@ -826,25 +809,6 @@ phpv_start_used || echo "  Folders set to that PHP version will not work until i
     }
 
     // --- handing over -----------------------------------------------------------
-
-    /// "lamppost php": php-versions.sh, run by bash; returns its exit code.
-    fn php_shell(&self, body: &str, args: &[OsString]) -> i32 {
-        let bash = if self.d.bash_bin.is_empty() { "bash" } else { &self.d.bash_bin };
-        let status = Command::new(bash)
-            .arg("-c")
-            .arg(format!("{PHPV_SHELL}{body}"))
-            .arg("lamppost")
-            .arg(&self.prefix)
-            .args(args)
-            .status();
-        match status {
-            Ok(status) => process::exit_code(status),
-            Err(e) => {
-                eprintln!("lamppost: {bash}: {e}");
-                127
-            }
-        }
-    }
 
     /// Becomes one of LAMPPost's readers: "<program> --prefix <prefix> <args>".
     fn hand_over(&self, program: &str, args: &[OsString]) -> i32 {

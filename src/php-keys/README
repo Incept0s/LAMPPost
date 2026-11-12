@@ -16,4 +16,4 @@ ondrej.gpg    Launchpad PPA for Ondrej Sury (Ubuntu, ppa:ondrej/php)
               keyserver.ubuntu.com
 
 A new Fedora release with a new Remi key needs the key added here and in
-src/php-versions.sh (phpv_root_source).
+tools/src/php_versions.rs (root_source).

@@ -86,7 +86,7 @@ port_busy() {
 }
 
 mkdir -p "$PREFIX"/{apache/logs,apache/conf,mariadb/data,ftp,mail,tomcat/temp,tmp,php,addons}
-cp "$ROOT/src/distro.sh" "$ROOT/src/php-versions.sh" "$PREFIX/"
+cp "$ROOT/src/distro.sh" "$PREFIX/"
 
 HELP='LAMPPost command line tool (like XAMPP'"'"'s "lampp")
 

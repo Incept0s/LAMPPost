@@ -1,15 +1,17 @@
 //! What LAMPPost's servers and command line tools share: INI files,
 //! Config > Power, JSON for programs, where the distribution keeps its
-//! programs, recognising processes and ports, and leaving quietly when the
-//! reader of the output goes away.
+//! programs, recognising processes and ports, more PHP versions ("lamppost
+//! php"), what the addons share, and leaving quietly when the reader of the output goes away.
 //!
 //! The programs themselves are in src/bin/: lamppost (the command line tool),
 //! lamppost-ftpd (the FTP server), mail-catcher (the SMTP server that saves
 //! mail instead of sending it), lamppost-mail ("lamppost mail") and
 //! lamppost-logs ("lamppost logs").
+pub mod addon;
 pub mod distro;
 pub mod ini;
 pub mod json;
+pub mod php_versions;
 pub mod power;
 pub mod process;
 

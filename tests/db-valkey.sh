@@ -28,7 +28,7 @@ fi
 T=$(mktemp -d)
 PREFIX=$T/prefix
 PASSED=0
-db() { "${BASH_BIN:-bash}" "$PREFIX/addons/db/bin/lamppost-db" "$@"; }
+db() { "$PREFIX/addons/db/bin/lamppost-db" "$@"; }
 cleanup() {
     db stop >/dev/null 2>&1 || true
     rm -rf "$T"
@@ -46,7 +46,10 @@ value() {  # <instance> <key of "db status">
 
 mkdir -p "$PREFIX/addons"
 cp -r "$ROOT/addons/db" "$PREFIX/addons/db"
-cp "$ROOT/src/distro.sh" "$ROOT/src/addon-lib.sh" "$PREFIX/"
+# the Rust program from tools/ (or LAMPPOST_TOOLS=<folder>)
+TOOLS=${LAMPPOST_TOOLS:-$ROOT/tools/target/release}
+[ -x "$TOOLS/lamppost-db" ] || { echo "tests/db-valkey.sh: $TOOLS/lamppost-db is missing - run: cd tools && cargo build --release" >&2; exit 1; }
+mkdir -p "$PREFIX/addons/db/bin" && cp "$TOOLS/lamppost-db" "$PREFIX/addons/db/bin/"
 
 echo "Valkey engine ($("$VALKEY_SERVER" --version | sed 's/ sha=.*//'))"
 ENGINES=$(db engines)

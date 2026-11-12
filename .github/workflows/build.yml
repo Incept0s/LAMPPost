@@ -17,18 +17,17 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck php-cli
       - name: Shell scripts
         run: |
-          bash -n install.sh uninstall.sh src/lamppost src/distro.sh src/addon-lib.sh src/php-versions.sh tests/*.sh tests/container/*.sh
-          shellcheck -S warning -x install.sh uninstall.sh src/lamppost src/distro.sh src/addon-lib.sh src/php-versions.sh \
-                     addons/*/bin/* addons/db/engines/*.sh \
+          bash -n install.sh uninstall.sh src/distro.sh tests/*.sh tests/container/*.sh tests/in-containers.sh
+          shellcheck -S warning -x install.sh uninstall.sh src/distro.sh \
                      packaging/build-deb.sh packaging/build-appimage.sh packaging/build-macos.sh \
-                     tests/*.sh tests/container/*.sh
+                     tests/*.sh tests/container/*.sh tests/in-containers.sh
       - name: PHP syntax
         run: |
           php -l htdocs/index.php && php -l htdocs/dashboard/index.php && php -l htdocs/dashboard/mail.php
           php -l addons/db/adminer/index.php && php -l templates/phpMyAdmin/config.inc.php
       - name: Control panel
         run: cd panel && cargo build --release && cargo clippy --release -- -D warnings && cargo test --release
-      - name: FTP server, mail catcher and readers
+      - name: Command line tool, addons, servers and readers
         run: cd tools && cargo clippy --release --all-targets -- -D warnings && cargo test --release
 
   tools:
@@ -48,6 +47,8 @@ jobs:
           name: lamppost-tools-musl
           path: |
             tools/target/x86_64-unknown-linux-musl/release/lamppost
+            tools/target/x86_64-unknown-linux-musl/release/lamppost-db
+            tools/target/x86_64-unknown-linux-musl/release/lamppost-node
             tools/target/x86_64-unknown-linux-musl/release/lamppost-ftpd
             tools/target/x86_64-unknown-linux-musl/release/mail-catcher
             tools/target/x86_64-unknown-linux-musl/release/lamppost-mail
@@ -67,11 +68,11 @@ jobs:
         run: |
           if command -v dnf >/dev/null; then
             dnf -y install --setopt=install_weak_deps=False make findutils util-linux iproute procps-ng \
-              python3 php-cli curl valkey
+              python3 php-cli curl valkey sqlite
           else
             apt-get update -qq
             DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-              make iproute2 procps python3 php-cli curl ca-certificates valkey-server valkey-tools
+              make iproute2 procps python3 php-cli curl ca-certificates valkey-server valkey-tools sqlite3
           fi
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -108,6 +109,30 @@ jobs:
       - run: chmod 755 /opt/lamppost-tools/*
       - name: Start, check and stop the modules
         run: tests/container/modules.sh
+        env:
+          LAMPPOST_TOOLS: /opt/lamppost-tools
+
+  databases:
+    # lamppost-db with real PostgreSQL, MariaDB and Valkey servers on every
+    # distribution family: created, used, backed up, restored and removed.
+    needs: tools
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["fedora:43", "debian:13", "ubuntu:24.04"]
+    container:
+      image: ${{ matrix.image }}
+      options: --sysctl net.ipv4.ip_unprivileged_port_start=21
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: lamppost-tools-musl
+          path: /opt/lamppost-tools
+      - run: chmod 755 /opt/lamppost-tools/*
+      - name: Database instances
+        run: tests/container/databases.sh
         env:
           LAMPPOST_TOOLS: /opt/lamppost-tools
 
@@ -191,7 +216,7 @@ jobs:
           targets: aarch64-apple-darwin, x86_64-apple-darwin
       - name: Control panel
         run: cd panel && cargo clippy --release -- -D warnings && cargo test --release
-      - name: FTP server, mail catcher and readers
+      - name: Command line tool, addons, servers and readers
         run: cd tools && cargo clippy --release --all-targets -- -D warnings && cargo test --release
       - name: What the tests need
         run: brew install bash valkey php
