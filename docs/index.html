@@ -16,6 +16,9 @@
   <meta property="og:type" content="website">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="assets/lamppost.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&display=swap">
   <link rel="stylesheet" href="site.css">
 </head>
 <body>
@@ -54,7 +57,7 @@
       <div class="wrap hero-grid">
         <div class="hero-text">
           <p class="eyebrow">For Linux and macOS</p>
-          <h1>Your local web stack,<br><span class="glow">lit up in one window.</span></h1>
+          <h1>Your local web stack,<br><span class="lit">lit up in one window.</span></h1>
           <p class="lede">Start and stop Apache with PHP, MariaDB, FTP, a mail catcher and Tomcat, like XAMPP. Underneath runs your distribution's own, up-to-date packages, not bundled copies.</p>
           <div class="actions">
             <a class="btn primary" data-asset="rpm" href="https://github.com/Incept0s/lamppost/releases/latest"><svg><use href="#i-download"/></svg>Download</a>
@@ -64,10 +67,10 @@
         </div>
 
         <figure class="shot">
-          <div class="tabs themes" role="tablist" aria-label="Control panel look">
-            <button role="tab" aria-selected="true" data-src="screenshots/modern-dark.png">Dark</button>
-            <button role="tab" aria-selected="false" data-src="screenshots/modern-light.png">Light</button>
-            <button role="tab" aria-selected="false" data-src="screenshots/classic.png">Classic</button>
+          <div class="seg themes" role="group" aria-label="Control panel look">
+            <button type="button" aria-pressed="true" data-src="screenshots/modern-dark.png">Dark</button>
+            <button type="button" aria-pressed="false" data-src="screenshots/modern-light.png">Light</button>
+            <button type="button" aria-pressed="false" data-src="screenshots/classic.png">Classic</button>
           </div>
           <img id="panel" src="screenshots/modern-dark.png" width="940" height="660" alt="The LAMPPost Control Panel with Start and Stop buttons for Apache, MariaDB, FTP Server, Mail Catcher and Tomcat">
         </figure>
@@ -75,21 +78,14 @@
     </section>
 
     <section class="why wrap">
-      <div class="card">
-        <svg><use href="#i-refresh"/></svg>
-        <h3>Your packages, kept current</h3>
-        <p>XAMPP ships its own Apache, MariaDB and PHP. LAMPPost ships none of them: it starts what your system already has, so your package manager keeps it patched.</p>
+      <div class="lead-point">
+        <h2>Your distribution's packages, not bundled copies</h2>
+        <p>XAMPP ships its own Apache, MariaDB and PHP, and they are only as current as the next XAMPP release. LAMPPost ships none of them. It starts what your system already has, with its own configuration, folders and log files, so your package manager keeps your local server as patched as the rest of your machine. On macOS, Homebrew plays that part.</p>
       </div>
-      <div class="card">
-        <svg><use href="#i-key"/></svg>
-        <h3>No root, no password</h3>
-        <p>After a one-time setup, every module runs as your own user. Starting and stopping never asks for a password.</p>
-      </div>
-      <div class="card">
-        <svg><use href="#i-shield"/></svg>
-        <h3>Local only</h3>
-        <p>Everything listens on <code>127.0.0.1</code>. Nothing is reachable from your network unless you change that yourself.</p>
-      </div>
+      <ul class="points">
+        <li><svg><use href="#i-key"/></svg><div><h3>No root, no password</h3><p>After a one-time setup, every module runs as your own user.</p></div></li>
+        <li><svg><use href="#i-shield"/></svg><div><h3>Local only</h3><p>Everything listens on <code>127.0.0.1</code> unless you change that yourself.</p></div></li>
+      </ul>
     </section>
 
     <section id="modules" class="wrap section">
@@ -121,19 +117,22 @@
       </div>
     </section>
 
-    <section id="terminal" class="wrap section split">
-      <div>
-        <h2>Or from the terminal</h2>
-        <p class="sub">Everything the panel does, the <code>lamppost</code> command does too. It is a single Rust program, like the panel, the FTP server and the mail catcher.</p>
-      </div>
-      <pre class="term" aria-label="Terminal example"><span class="c">$</span> lamppost start
-<span class="ok">Apache        running  4211</span>
-<span class="ok">MariaDB       running  4260</span>
+    <section id="terminal" class="band">
+      <div class="wrap split">
+        <div>
+          <h2>Or from the terminal</h2>
+          <p class="sub">Everything the panel does, the <code>lamppost</code> command does too. It is a single Rust program, like the panel, the FTP server and the mail catcher.</p>
+        </div>
+        <pre class="term" aria-label="Terminal example"><span class="c">$</span> lamppost status
+Module        Status   PID
+Apache        stopped
+MariaDB       stopped
+<span class="c">$</span> lamppost start
 <span class="c">$</span> lamppost logs php --level error -f
 <span class="c">$</span> lamppost php add 8.4
 <span class="c">$</span> lamppost db create shop --engine postgresql
-<span class="c">$</span> lamppost app new site --template react
-<span class="c">$</span> lamppost mail list</pre>
+<span class="c">$</span> lamppost app new site --template react</pre>
+      </div>
     </section>
 
     <section id="install" class="wrap section">
@@ -195,7 +194,12 @@
         });
       });
     }
-    tabs(document.querySelector('.themes'), (b) => { document.getElementById('panel').src = b.dataset.src; });
+    // Look switcher: toggle buttons, the picture changes on press.
+    const looks = [...document.querySelectorAll('.themes button')];
+    looks.forEach((b) => b.addEventListener('click', () => {
+      looks.forEach((o) => o.setAttribute('aria-pressed', o === b));
+      document.getElementById('panel').src = b.dataset.src;
+    }));
     tabs(document.querySelector('.install'), (b) => {
       document.querySelectorAll('#install .panel').forEach((p) => { p.hidden = p.id !== b.getAttribute('aria-controls'); });
     });
