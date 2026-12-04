@@ -250,7 +250,9 @@ state = running
 pid = $PID
 autostart = yes
 url = http://127.0.0.1:$PORT0/"
-is "in a session of its own" "$(ps -o sid= -p "$PID" | tr -d ' ')" "$PID"
+# a new session's leader also leads its own process group; macOS's ps shows no session id
+if [ "$(uname -s)" = Darwin ]; then LEADER=pgid; else LEADER=sid; fi
+is "in a session of its own" "$(ps -o "$LEADER=" -p "$PID" | tr -d ' ')" "$PID"
 matches "its log: when and what" "$(head -n2 "$APPS/site/logs/app.log")" "^
 --- [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9:]{8}: python3 -m http.server \\\$PORT --bind 127.0.0.1\$"
 run start site
