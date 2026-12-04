@@ -57,13 +57,20 @@ fake() {  # <pid file> <text>: a stand-in server whose command line carries <tex
     echo $! > "$1"
     FAKES+=($!)
 }
-alive() { { tr '\0' ' ' < "/proc/$1/cmdline"; } 2>/dev/null | grep -q .; }
+alive() {  # running, and not a zombie (whose command line is empty)
+    if [ -d /proc ]; then { tr '\0' ' ' < "/proc/$1/cmdline"; } 2>/dev/null | grep -q .
+    else ps -p "$1" -o stat= 2>/dev/null | grep -qv '^Z'; fi
+}
 instance() {  # <name> <engine> <port>: an instance folder as create leaves it
     mkdir -p "$DBS/$1"/{conf,data,logs,run,backups}
     printf '[instance]\nengine = %s\nkind = native\nport = %s\nautostart = no\ncreated = 2026-11-01T10:00:00+01:00\nversion = 1.0\n' \
         "$2" "$3" > "$DBS/$1/instance.ini"
 }
-listening() { ss -Htln | awk '{ n = split($4, a, ":"); print a[n] }' | sort -un; }
+listening() {  # the TCP ports something listens on (macOS has netstat, not ss)
+    if [ "$(uname -s)" = Darwin ]; then netstat -an -p tcp | awk '$NF == "LISTEN" { n = split($4, a, "."); print a[n] }'
+    else ss -Htln | awk '{ n = split($4, a, ":"); print a[n] }'; fi | sort -un
+}
+mode() { stat -c %a "$@" 2>/dev/null || stat -f %Lp "$@"; }  # permissions as 600 (GNU, then BSD stat)
 next_port() {  # <from> <taken...>: the first port not taken, reserved or listening
     local port=$1 taken
     shift
@@ -203,7 +210,7 @@ autostart = no
 created = [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[+-][0-9]{2}:[0-9]{2}
 version = $SQLITE_VERSION\$"
 is "the folders" "$(cd "$DBS/shop" && ls -d */ | tr '\n' ' ')" "backups/ data/ "
-is "only yours" "$(stat -c %a "$DBS/shop" "$DBS/shop/instance.ini" "$DBS/shop/data/shop.sqlite" | tr '\n' ' ')" "700 600 600 "
+is "only yours" "$(mode "$DBS/shop" "$DBS/shop/instance.ini" "$DBS/shop/data/shop.sqlite" | tr '\n' ' ')" "700 600 600 "
 is "a real database file" "$(head -c 15 "$DBS/shop/data/shop.sqlite")" "SQLite format 3"
 run create shop --engine sqlite
 is "create: the name is taken" "$RC:$ERR" "1:lamppost db: an instance named 'shop' already exists"
@@ -331,7 +338,7 @@ servers() {  # <instances...>: the expected lamppost-db-servers.inc.php
     done
 }
 is "the server entries" "$(cat "$PREFIX/phpMyAdmin/lamppost-db-servers.inc.php")" "$(servers maria-a maria-b)"
-is "readable for Apache's PHP" "$(stat -c %a "$PREFIX/phpMyAdmin/lamppost-db-servers.inc.php")" 644
+is "readable for Apache's PHP" "$(mode "$PREFIX/phpMyAdmin/lamppost-db-servers.inc.php")" 644
 is "config.inc.php loads them" "$(cat "$PREFIX/phpMyAdmin/config.inc.php")" "<?php
 \$cfg = [];
 

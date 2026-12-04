@@ -109,6 +109,6 @@ db remove second >/dev/null || fail "remove"
 TRASHED=("$PREFIX"/databases/.trash/second*)
 [ ! -e "$PREFIX/databases/second" ] && [ -e "${TRASHED[0]}" ] && ok "remove stops it and moves it to .trash" || fail "remove"
 db stop >/dev/null
-is "nothing is left running" "$(pgrep -fc "$PREFIX/databases" || true)" "0"
+is "nothing is left running" "$(pgrep -f "$PREFIX/databases" | wc -l | tr -d " ")" "0"
 
 echo "db-valkey: all $PASSED checks passed"

@@ -150,7 +150,7 @@ if command -v php >/dev/null 2>&1 && command -v curl >/dev/null 2>&1; then
     TOKEN=$(printf '%s' "$PAGE" | sed -n 's/.*data-token="\([0-9a-f]\{64\}\)".*/\1/p')
     [ -n "$TOKEN" ] && ok "the page loads" || fail "the page loads"
     check "the page allows only its own scripts" grep -qi "^content-security-policy:.*script-src 'nonce-" "$T/page.headers"
-    check "the token file is private" sh -c "[ \"\$(stat -c %a '$PREFIX/mail/web-token')\" = 600 ]"
+    check "the token file is private" sh -c "{ stat -c %a '$PREFIX/mail/web-token' 2>/dev/null || stat -f %Lp '$PREFIX/mail/web-token'; } | grep -qx 600"
     check "list as JSON" sh -c "curl -sf '$URL?action=list' | grep -q 'Your order'"
     check "one mail as JSON" sh -c "curl -sf '$URL?action=show&id=$RICH' | grep -q 'invoice.pdf'"
     curl -s -D "$T/html.headers" -o "$T/html.body" "$URL?action=html&id=$RICH"

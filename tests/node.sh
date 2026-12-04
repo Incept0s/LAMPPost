@@ -46,7 +46,11 @@ run() {  # <arguments...>: OUT, ERR and RC of one "lamppost app" run
     set -e
     ERR=$(cat "$T/stderr")
 }
-listening() { ss -Htln | awk '{ n = split($4, a, ":"); print a[n] }' | sort -un; }
+listening() {  # the TCP ports something listens on (macOS has netstat, not ss)
+    if [ "$(uname -s)" = Darwin ]; then netstat -an -p tcp | awk '$NF == "LISTEN" { n = split($4, a, "."); print a[n] }'
+    else ss -Htln | awk '{ n = split($4, a, ":"); print a[n] }'; fi | sort -un
+}
+mode() { stat -c %a "$@" 2>/dev/null || stat -f %Lp "$@"; }  # permissions as 600 (GNU, then BSD stat)
 next_port() {  # <from> <taken...>
     local port=$1 taken
     shift
@@ -217,7 +221,7 @@ command = python3 -m http.server \\\$PORT --bind 127.0.0.1
 node = ${E}
 autostart = yes
 created = [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}[+-][0-9:]{5}\$"
-is "only yours" "$(stat -c %a "$APPS/site" "$APPS/site/instance.ini" | tr '\n' ' ')" "700 600 "
+is "only yours" "$(mode "$APPS/site" "$APPS/site/instance.ini" | tr '\n' ' ')" "700 600 "
 mkdir -p "$T/vite"
 printf '{ "name": "vite-app", "devDependencies": { "vite": "^7.1.0" } }\n' > "$T/vite/package.json"
 PORT1=$(next_port 5173 "$PORT0")

@@ -132,6 +132,6 @@ appears "!	waiting" "$OUT" || fail "it waits for a log that does not exist yet"
 echo "PHP Warning:  the first PHP error" > "$PREFIX/php/logs/php_error_log"
 appears "W	PHP Warning:  the first PHP error" "$OUT" && ok "it waits for a log that does not exist yet" || fail "created log"
 kill "$FOLLOWER"; wait "$FOLLOWER" 2>/dev/null || true; FOLLOWER=
-is "following ends without leaving a process" "$(pgrep -fc "$PREFIX/lamppost-logs" || true)" "0"
+is "following ends without leaving a process" "$(pgrep -f "$PREFIX/lamppost-logs" | wc -l | tr -d " ")" "0"
 
 echo "logs: all $PASSED checks passed"
