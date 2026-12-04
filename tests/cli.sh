@@ -59,6 +59,8 @@ fake() {  # <pid file> <text> [stubborn]: a stand-in server whose command line
     [ "${3:-}" = stubborn ] && code="import signal; signal.signal(signal.SIGTERM, signal.SIG_IGN); $code"
     (python3 -c "$code" "$2" </dev/null >/dev/null 2>&1 & echo $! > "$1")
     FAKES+=("$(cat "$1")")
+    # until it has become python: right after the fork it is still a shell
+    for _ in $(seq 1 50); do command_of "$(cat "$1")" | grep -qF -- "$2" && break; sleep 0.1; done
 }
 command_of() {  # <pid>: its command line, nothing for a zombie
     if [ $MACOS -eq 1 ]; then

@@ -54,6 +54,8 @@ fake() {  # <pid file> <text>: a stand-in server whose command line carries <tex
     mkdir -p "$(dirname "$1")"
     python3 -c 'import time; time.sleep(600)' "$2" </dev/null >/dev/null 2>&1 &
     disown
+    # until it has become python: right after the fork it is still this shell
+    for _ in $(seq 1 50); do ps -p $! -o args= 2>/dev/null | grep -qF -- "$2" && break; sleep 0.1; done
     echo $! > "$1"
     FAKES+=($!)
 }
