@@ -1,0 +1,220 @@
+<!doctype html>
+<!--
+  LAMPPost website. Copyright (C) 2026 Incept0s, MIT License.
+  Icons: Lucide (https://lucide.dev), ISC License, Copyright (c) 2026 Lucide
+  Icons and Contributors.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LAMPPost — an XAMPP-style local web stack for Linux and macOS</title>
+  <meta name="description" content="Start and stop Apache, PHP, MariaDB, FTP, a mail catcher and Tomcat from one window, using your distribution's own up-to-date packages. No root needed after setup.">
+  <meta property="og:title" content="LAMPPost">
+  <meta property="og:description" content="An XAMPP-style local web stack, built on your distribution's own packages.">
+  <meta property="og:image" content="https://incept0s.github.io/lamppost/screenshots/modern-dark.png">
+  <meta property="og:type" content="website">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="assets/lamppost.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="site.css">
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-lamp" viewBox="0 0 256 256"><path fill="currentColor" stroke="none" d="M101 56h54a6 6 0 0 1 5.6 3.9l17.6 46A6 6 0 0 1 172.6 114H83.4a6 6 0 0 1-5.6-8.1l17.6-46A6 6 0 0 1 101 56zM117 114h22v80h-22zM96 192h64a12 12 0 0 1 0 24H96a12 12 0 0 1 0-24z"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 15V3M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5"/></symbol>
+      <symbol id="i-github" viewBox="0 0 24 24"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4M9 18c-4.51 2-5-2-7-2"/></symbol>
+      <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20M2 12h20"/></symbol>
+      <symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5M3 12a9 3 0 0 0 18 0"/></symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+      <symbol id="i-mail" viewBox="0 0 24 24"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></symbol>
+      <symbol id="i-coffee" viewBox="0 0 24 24"><path d="M10 2v2M14 2v2M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1M6 2v2"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5"/></symbol>
+      <symbol id="i-key" viewBox="0 0 24 24"><path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4M21 2l-9.6 9.6"/><circle cx="7.5" cy="15.5" r="5.5"/></symbol>
+    </defs>
+  </svg>
+
+  <header class="nav">
+    <div class="wrap">
+      <a class="brand" href="#top"><svg><use href="#i-lamp"/></svg>LAMPPost</a>
+      <nav class="links" aria-label="Sections">
+        <a href="#modules">Modules</a>
+        <a href="#addons">Addons</a>
+        <a href="#terminal">Terminal</a>
+        <a href="#install">Install</a>
+        <a class="gh" href="https://github.com/Incept0s/lamppost" aria-label="LAMPPost on GitHub"><svg><use href="#i-github"/></svg></a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="light" aria-hidden="true"></div>
+      <div class="wrap hero-grid">
+        <div class="hero-text">
+          <p class="eyebrow">For Linux and macOS</p>
+          <h1>Your local web stack,<br><span class="glow">lit up in one window.</span></h1>
+          <p class="lede">Start and stop Apache with PHP, MariaDB, FTP, a mail catcher and Tomcat, like XAMPP. Underneath runs your distribution's own, up-to-date packages, not bundled copies.</p>
+          <div class="actions">
+            <a class="btn primary" data-asset="rpm" href="https://github.com/Incept0s/lamppost/releases/latest"><svg><use href="#i-download"/></svg>Download</a>
+            <a class="btn" href="https://github.com/Incept0s/lamppost"><svg><use href="#i-github"/></svg>Source on GitHub</a>
+          </div>
+          <p class="note"><span class="ver">Latest release</span> · RPM, DEB, AppImage · MIT · written in Rust</p>
+        </div>
+
+        <figure class="shot">
+          <div class="tabs themes" role="tablist" aria-label="Control panel look">
+            <button role="tab" aria-selected="true" data-src="screenshots/modern-dark.png">Dark</button>
+            <button role="tab" aria-selected="false" data-src="screenshots/modern-light.png">Light</button>
+            <button role="tab" aria-selected="false" data-src="screenshots/classic.png">Classic</button>
+          </div>
+          <img id="panel" src="screenshots/modern-dark.png" width="940" height="660" alt="The LAMPPost Control Panel with Start and Stop buttons for Apache, MariaDB, FTP Server, Mail Catcher and Tomcat">
+        </figure>
+      </div>
+    </section>
+
+    <section class="why wrap">
+      <div class="card">
+        <svg><use href="#i-refresh"/></svg>
+        <h3>Your packages, kept current</h3>
+        <p>XAMPP ships its own Apache, MariaDB and PHP. LAMPPost ships none of them: it starts what your system already has, so your package manager keeps it patched.</p>
+      </div>
+      <div class="card">
+        <svg><use href="#i-key"/></svg>
+        <h3>No root, no password</h3>
+        <p>After a one-time setup, every module runs as your own user. Starting and stopping never asks for a password.</p>
+      </div>
+      <div class="card">
+        <svg><use href="#i-shield"/></svg>
+        <h3>Local only</h3>
+        <p>Everything listens on <code>127.0.0.1</code>. Nothing is reachable from your network unless you change that yourself.</p>
+      </div>
+    </section>
+
+    <section id="modules" class="wrap section">
+      <h2>Five modules, one switchboard</h2>
+      <p class="sub">The list you know from XAMPP. XAMPP's names <code>mysql</code>, <code>filezilla</code> and <code>mercury</code> still work.</p>
+      <ul class="modules">
+        <li><svg><use href="#i-globe"/></svg><b>Apache</b><span>Apache HTTP Server + PHP-FPM, more PHP versions on demand</span><i>80 · 443</i></li>
+        <li><svg><use href="#i-db"/></svg><b>MariaDB</b><span>MariaDB server with phpMyAdmin</span><i>3306</i></li>
+        <li><svg><use href="#i-folder"/></svg><b>FTP Server</b><span>LAMPPost's own, in Rust, with its own user list</span><i>21</i></li>
+        <li><svg><use href="#i-mail"/></svg><b>Mail Catcher</b><span>Catches mail instead of sending it, with an inbox page</span><i>25</i></li>
+        <li><svg><use href="#i-coffee"/></svg><b>Tomcat</b><span>Apache Tomcat for Java web apps</span><i>8080 · 8005</i></li>
+      </ul>
+      <p class="sub small">Each module has Admin, Config and Logs buttons, with a live log viewer. Missing packages are installed after one password prompt. Netstat, Services and Updates are built in.</p>
+    </section>
+
+    <section id="addons" class="wrap section">
+      <h2>Two addons, when you need them</h2>
+      <div class="addons">
+        <article>
+          <img src="screenshots/databases.png" width="940" height="800" loading="lazy" alt="The Databases tab with several database instances">
+          <h3>lamppost-db</h3>
+          <p>As many database instances as you like: PostgreSQL, SQLite, more MariaDB servers, Valkey (Redis), MySQL and MongoDB. Backup and restore included.</p>
+        </article>
+        <article>
+          <img src="screenshots/apps.png" width="940" height="660" loading="lazy" alt="The Apps tab with Vite dev servers">
+          <h3>lamppost-node</h3>
+          <p>Vite apps (React, Vue and more) and other npm dev servers, started and stopped next to everything else.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="terminal" class="wrap section split">
+      <div>
+        <h2>Or from the terminal</h2>
+        <p class="sub">Everything the panel does, the <code>lamppost</code> command does too. It is a single Rust program, like the panel, the FTP server and the mail catcher.</p>
+      </div>
+      <pre class="term" aria-label="Terminal example"><span class="c">$</span> lamppost start
+<span class="ok">Apache        running  4211</span>
+<span class="ok">MariaDB       running  4260</span>
+<span class="c">$</span> lamppost logs php --level error -f
+<span class="c">$</span> lamppost php add 8.4
+<span class="c">$</span> lamppost db create shop --engine postgresql
+<span class="c">$</span> lamppost app new site --template react
+<span class="c">$</span> lamppost mail list</pre>
+    </section>
+
+    <section id="install" class="wrap section">
+      <h2>Install</h2>
+      <div class="tabs install" role="tablist" aria-label="Package format">
+        <button role="tab" aria-selected="true" aria-controls="t-rpm" id="b-rpm">Fedora / RHEL</button>
+        <button role="tab" aria-selected="false" aria-controls="t-deb" id="b-deb">Debian / Ubuntu</button>
+        <button role="tab" aria-selected="false" aria-controls="t-app" id="b-app">AppImage</button>
+        <button role="tab" aria-selected="false" aria-controls="t-mac" id="b-mac">macOS</button>
+      </div>
+      <div class="panel" id="t-rpm" role="tabpanel" aria-labelledby="b-rpm">
+        <pre><span class="c">$</span> sudo dnf install ./lamppost-*.rpm
+<span class="c">$</span> lamppost-setup</pre>
+        <a class="btn primary" data-asset="rpm" href="https://github.com/Incept0s/lamppost/releases/latest"><svg><use href="#i-download"/></svg>Download RPM</a>
+      </div>
+      <div class="panel" id="t-deb" role="tabpanel" aria-labelledby="b-deb" hidden>
+        <pre><span class="c">$</span> sudo apt install ./lamppost_*.deb
+<span class="c">$</span> lamppost-setup</pre>
+        <a class="btn primary" data-asset="deb" href="https://github.com/Incept0s/lamppost/releases/latest"><svg><use href="#i-download"/></svg>Download DEB</a>
+      </div>
+      <div class="panel" id="t-app" role="tabpanel" aria-labelledby="b-app" hidden>
+        <pre><span class="c">$</span> chmod +x LAMPPost-*.AppImage
+<span class="c">$</span> ./LAMPPost-*.AppImage --setup</pre>
+        <a class="btn primary" data-asset="AppImage" href="https://github.com/Incept0s/lamppost/releases/latest"><svg><use href="#i-download"/></svg>Download AppImage</a>
+      </div>
+      <div class="panel" id="t-mac" role="tabpanel" aria-labelledby="b-mac" hidden>
+        <pre><span class="c">$</span> tar xzf LAMPPost-*-macos.tar.gz
+<span class="c">$</span> ./install.sh</pre>
+        <p class="sub small">Needs macOS 13+ and <a href="https://brew.sh">Homebrew</a>, which plays the distribution's part.</p>
+        <a class="btn primary" data-asset="macos" href="https://github.com/Incept0s/lamppost/releases/latest"><svg><use href="#i-download"/></svg>Download for macOS</a>
+      </div>
+      <p class="sub small">Setup asks for your password once: it installs missing packages, lets normal programs use ports from 21 up, and creates <code>/opt/lamppost</code>. Updating is installing the new package over the old one; your sites and databases stay. A Flatpak is not planned: a sandbox cannot start your system's Apache.</p>
+    </section>
+  </main>
+
+  <footer class="wrap foot">
+    <span><svg><use href="#i-lamp"/></svg>LAMPPost · MIT License</span>
+    <span>Not affiliated with Apache Friends or XAMPP. <a href="https://github.com/Incept0s/lamppost#readme">Full documentation</a></span>
+  </footer>
+
+  <script>
+    // Tab rows: click or arrow keys.
+    function tabs(row, onPick) {
+      const all = [...row.querySelectorAll('[role=tab]')];
+      const pick = (t) => {
+        all.forEach((b) => { b.setAttribute('aria-selected', b === t); b.tabIndex = b === t ? 0 : -1; });
+        onPick(t);
+      };
+      all.forEach((b, i) => {
+        b.tabIndex = i ? -1 : 0;
+        b.addEventListener('click', () => pick(b));
+        b.addEventListener('keydown', (e) => {
+          const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+          if (!d) return;
+          e.preventDefault();
+          const n = all[(i + d + all.length) % all.length];
+          pick(n);
+          n.focus();
+        });
+      });
+    }
+    tabs(document.querySelector('.themes'), (b) => { document.getElementById('panel').src = b.dataset.src; });
+    tabs(document.querySelector('.install'), (b) => {
+      document.querySelectorAll('#install .panel').forEach((p) => { p.hidden = p.id !== b.getAttribute('aria-controls'); });
+    });
+
+    // Download buttons: straight to the newest release's file for that format;
+    // without the API they keep pointing at the release page.
+    fetch('https://api.github.com/repos/Incept0s/lamppost/releases/latest')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((rel) => {
+        if (!rel) return;
+        document.querySelectorAll('.ver').forEach((v) => { v.textContent = rel.tag_name; });
+        const main = (a) => !/lamppost[-_](db|node)/.test(a.name);
+        document.querySelectorAll('[data-asset]').forEach((btn) => {
+          const kind = btn.dataset.asset;
+          const a = rel.assets.find((x) => main(x) && (kind === 'macos' ? x.name.includes('macos') : x.name.endsWith('.' + kind)));
+          if (a) btn.href = a.browser_download_url;
+        });
+      })
+      .catch(() => {});
+  </script>
+</body>
+</html>

@@ -6,6 +6,8 @@
 
 **An XAMPP-style local web stack, built on your distribution's own packages.**
 
+[Website](https://incept0s.github.io/lamppost/) · [Download](../../releases/latest)
+
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Fedora](https://img.shields.io/badge/Fedora-43%2B-51a2da.svg)](https://fedoraproject.org/)
 [![Debian](https://img.shields.io/badge/Debian-13%2B-a80030.svg)](https://www.debian.org/)
