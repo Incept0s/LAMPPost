@@ -87,7 +87,10 @@ mkdir -p "$PREFIX/addons/db/bin" && cp "$TOOLS/lamppost-db" "$PREFIX/addons/db/b
 eval "$(bash -c '. "$1/distro.sh"; echo "FAMILY=$LAMPPOST_FAMILY PHP=$PHP_BIN VALKEY=$VALKEY_SERVER PG=$PG_BINDIR"' _ "$ROOT/src")"
 case "$FAMILY" in brew) HINT="brew install" ;; deb) HINT="sudo apt install" ;; *) HINT="sudo dnf install" ;; esac
 E=''   # an empty value at the end of an expected line
-SQLITE_VERSION=$(sqlite3 --version | awk '{ print $1 }')
+# the sqlite3 lamppost-db uses: on macOS Homebrew's (not on PATH) before the system's
+SQLITE=sqlite3
+command -v brew >/dev/null && [ -x "$(brew --prefix)/opt/sqlite/bin/sqlite3" ] && SQLITE="$(brew --prefix)/opt/sqlite/bin/sqlite3"
+SQLITE_VERSION=$("$SQLITE" --version | awk '{ print $1 }')
 
 USAGE='LAMPPost database instances (the lamppost-db addon), run as "lamppost db"
 

@@ -100,7 +100,7 @@ echo "lamppost mail"
 [ "$(mail status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["count"])')" = 4 ] \
     && ok "status counts 4 mails" || fail "status counts 4 mails"
 check "caught mail is readable only by its owner" \
-    sh -c "[ -z \"\$(find '$PREFIX/mailoutput' -type f -perm /077)\" ]"
+    sh -c "[ -z \"\$(find '$PREFIX/mailoutput' -type f \\( -perm -040 -o -perm -020 -o -perm -010 -o -perm -004 -o -perm -002 -o -perm -001 \\))\" ]"
 LIST=$(mail list --json)
 id_of() {  # <subject>: the id of the mail with that subject
     printf '%s' "$LIST" | python3 -c 'import json,sys; print(next(m["id"] for m in json.load(sys.stdin) if m["subject"] == sys.argv[1]))' "$1"

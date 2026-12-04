@@ -92,9 +92,9 @@ with open(sys.argv[1], "w") as fh:
     for i in range(600000):
         fh.write(f"[05-Oct-2026 10:00:00] NOTICE: line {i} with some padding to make it longer ........\n")
 PYEOF
-START=$(date +%s%N)
+START=${EPOCHREALTIME//[.,]/}  # microseconds (bash 5; macOS's date has no %N)
 LAST=$(logs php-fpm -n 2)
-MS=$(( ($(date +%s%N) - START) / 1000000 ))
+MS=$(( (${EPOCHREALTIME//[.,]/} - START) / 1000 ))
 is "the end of a $(du -h "$BIG" | cut -f1) file" "$(printf '%s\n' "$LAST" | tail -n1 | grep -o 'line [0-9]*')" "line 599999"
 [ "$MS" -lt 1500 ] && ok "without reading the whole file ($MS ms)" || fail "reading the end took $MS ms"
 
