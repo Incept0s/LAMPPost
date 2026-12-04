@@ -3,6 +3,9 @@
   LAMPPost website. Copyright (C) 2026 Incept0s, MIT License.
   Icons: Lucide (https://lucide.dev), ISC License, Copyright (c) 2026 Lucide
   Icons and Contributors.
+  Font: Bricolage Grotesque, Copyright 2022 The Bricolage Grotesque Project
+  Authors, SIL Open Font License 1.1 (fonts/OFL.txt). Served from this site,
+  so visitors' browsers contact no font service.
 -->
 <html lang="en">
 <head>
@@ -16,9 +19,7 @@
   <meta property="og:type" content="website">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="assets/lamppost.svg" type="image/svg+xml">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&display=swap">
+  <link rel="preload" href="fonts/bricolage-grotesque-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="site.css">
 </head>
 <body>
@@ -121,17 +122,21 @@
       <div class="wrap split">
         <div>
           <h2>Or from the terminal</h2>
-          <p class="sub">Everything the panel does, the <code>lamppost</code> command does too. It is a single Rust program, like the panel, the FTP server and the mail catcher.</p>
+          <p class="sub">Starting and stopping, logs, caught mail, PHP versions, databases and apps also work from <code>/opt/lamppost/lamppost</code>. It is a single Rust program, like the panel, the FTP server and the mail catcher.</p>
         </div>
-        <pre class="term" aria-label="Terminal example"><span class="c">$</span> lamppost status
+        <pre class="term" aria-label="Terminal example"><span class="c">$</span> cd /opt/lamppost
+<span class="c">$</span> ./lamppost status
 Module        Status   PID
 Apache        stopped
 MariaDB       stopped
-<span class="c">$</span> lamppost start
-<span class="c">$</span> lamppost logs php --level error -f
-<span class="c">$</span> lamppost php add 8.4
-<span class="c">$</span> lamppost db create shop --engine postgresql
-<span class="c">$</span> lamppost app new site --template react</pre>
+FTP Server    stopped
+Mail Catcher  stopped
+Tomcat        stopped
+<span class="c">$</span> ./lamppost start
+<span class="c">$</span> ./lamppost logs php --level error -f
+<span class="c">$</span> ./lamppost php add 8.4
+<span class="c">$</span> ./lamppost db create shop --engine postgresql
+<span class="c">$</span> ./lamppost app new site --template react</pre>
       </div>
     </section>
 
@@ -160,6 +165,7 @@ MariaDB       stopped
       </div>
       <div class="panel" id="t-mac" role="tabpanel" aria-labelledby="b-mac" hidden>
         <pre><span class="c">$</span> tar xzf LAMPPost-*-macos.tar.gz
+<span class="c">$</span> cd LAMPPost-*/
 <span class="c">$</span> ./install.sh</pre>
         <p class="sub small">Needs macOS 13+ and <a href="https://brew.sh">Homebrew</a>, which plays the distribution's part.</p>
         <a class="btn primary" data-asset="macos" href="https://github.com/Incept0s/lamppost/releases/latest"><svg><use href="#i-download"/></svg>Download for macOS</a>
@@ -170,7 +176,7 @@ MariaDB       stopped
 
   <footer class="wrap foot">
     <span><svg><use href="#i-lamp"/></svg>LAMPPost · MIT License</span>
-    <span>Not affiliated with Apache Friends or XAMPP. <a href="https://github.com/Incept0s/lamppost#readme">Full documentation</a></span>
+    <span>An independent project, not affiliated with or endorsed by Apache Friends, BitRock or XAMPP. Apache, MariaDB and the other names are their owners' trademarks: <a href="https://github.com/Incept0s/lamppost/blob/main/THIRD-PARTY.md#trademarks">notices</a> · <a href="https://github.com/Incept0s/lamppost#readme">documentation</a></span>
   </footer>
 
   <script>

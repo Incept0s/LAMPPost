@@ -2,6 +2,15 @@
  * LAMPPost's website: a street at night, lit by the logo's lamp. The orange
  * is the icon's own gradient (#ff9f46 -> #e0600d). */
 
+@font-face {
+  font-family: "Bricolage Grotesque";
+  font-style: normal;
+  font-weight: 600 700;
+  font-stretch: 100%;
+  font-display: swap;
+  src: url(fonts/bricolage-grotesque-latin.woff2) format("woff2");
+}
+
 :root {
   --night: #0b0d14;
   --night-2: #12151f;
