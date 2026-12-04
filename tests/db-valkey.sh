@@ -89,7 +89,7 @@ cli set extra 1 >/dev/null
 db restore cache >/dev/null || fail "restore"
 is "restore brings the old value back" "$(cli get greeting)" "hello"
 is "restore removes what came later" "$(cli exists extra)" "0"
-[ "$(ls "$PREFIX"/databases/cache/backups/*-before-restore.rdb | wc -l)" = 1 ] && ok "the state before the restore is kept" || fail "safety backup"
+[ "$(ls "$PREFIX"/databases/cache/backups/*-before-restore.rdb | wc -l)" -eq 1 ] && ok "the state before the restore is kept" || fail "safety backup"
 is "it runs again after the restore" "$(value cache state)" "running"
 
 cli set kept yes >/dev/null

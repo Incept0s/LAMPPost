@@ -113,7 +113,7 @@ is "start once the port is free" "$RC:$OUT" $'0:Starting MariaDB...'
 run stop apache
 is "stop apache" "$RC:$OUT" $'0:Stopping Apache...'
 [ -e /opt/lamppost/tmp/php-fpm.pid ] && fail "PHP-FPM's PID file is removed"; ok "PHP-FPM's PID file is removed"
-is "PHP-FPM has stopped" "$(pgrep -u tester -c php-fpm || true)" 0
+is "PHP-FPM has stopped" "$(ps -u tester -o stat=,comm= | awk '$1 !~ /^Z/ && $2 ~ /php-fpm/' | wc -l | tr -d ' ')" 0
 as_user "echo 1 > /opt/lamppost/apache/logs/httpd.pid"
 run status
 case "$OUT" in *"Apache        stopped"*) ok "a PID that is not Apache's counts as stopped" ;; *) fail "stale PID: $OUT" ;; esac

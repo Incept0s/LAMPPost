@@ -71,11 +71,11 @@ case "$LIST" in *initdb*|*NotAnApp*) fail "the list leaves out what is not a ser
 case "$LIST" in *"php "*"not written yet"*) ok "a log that was never written is listed as such" ;; *) fail "missing log in the list" ;; esac
 case "$(logs --list --ini)" in *"ids = apache apache-access"*"[db:main]"*"path = $PREFIX/databases/main/logs/postgresql.log"*) ok "the list for the control panel" ;; *) fail "list --ini" ;; esac
 is "no log named: the list" "$(logs | head -n1)" "$(printf '%s\n' "$LIST" | head -n1)"
-is "the last 50 lines by default" "$(logs apache | wc -l)" "50"
+is "the last 50 lines by default" "$(logs apache | wc -l | tr -d " ")" "50"
 is "-n 3" "$(logs apache -n 3 | head -n1)" "[php:warn] PHP Warning:  Undefined variable \$x in /opt/lamppost/htdocs/a.php"
-is "-n more than the file has" "$(logs apache -n 5000 | wc -l)" "123"
+is "-n more than the file has" "$(logs apache -n 5000 | wc -l | tr -d " ")" "123"
 is "--level error" "$(logs apache -n 200 --level error)" "[php:error] PHP Fatal error:  Uncaught Exception in /opt/lamppost/htdocs/b.php"
-is "--level warn: warnings and errors" "$(logs apache -n 200 --level warn | wc -l)" "2"
+is "--level warn: warnings and errors" "$(logs apache -n 200 --level warn | wc -l | tr -d " ")" "2"
 is "--grep, whatever the case" "$(logs apache -n 200 --grep 'LINE 77 ')" "[core:notice] line 77 of the error log"
 is "--levels marks every line" "$(logs apache -n 3 --levels | cut -f1 | tr -d '\n')" "WEI"
 is "an access log: status 200, 404, 500" "$(logs apache-access --levels | cut -f1 | tr -d '\n')" "IWE"

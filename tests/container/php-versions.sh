@@ -234,7 +234,7 @@ fi
 is "the php command is still the distribution's" "$(readlink -f "$(command -v php)")" "$OWN_PHP"
 is "the dashboard still works" "$(curl -s -o /dev/null -w '%{http_code}' http://localhost/dashboard/)" "200"
 lamppost stop apache >/dev/null
-is "nothing of PHP-FPM is left running" "$(pgrep -c php-fpm || true)" "0"
+is "nothing of PHP-FPM is left running" "$(ps -eo stat=,comm= | awk '$1 !~ /^Z/ && $2 ~ /php-fpm/' | wc -l | tr -d ' ')" "0"
 
 echo "Uninstalling LAMPPost with a version still added"
 lamppost php add "$NEW" --yes > /tmp/add-again.log 2>&1 || { tail -20 /tmp/add-again.log; fail "php add $NEW again"; }

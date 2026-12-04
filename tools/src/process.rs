@@ -105,7 +105,12 @@ pub fn pid_alive(pid: &str) -> bool {
         let found = unsafe { libc::kill(pid, 0) } == 0;
         found || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
     } else {
-        !pid.is_empty() && Path::new(&format!("/proc/{pid}")).is_dir()
+        // a zombie has exited; it only lingers when its parent never reaps it
+        // (in a container whose PID 1 is not an init, for example)
+        match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+            Ok(stat) if !pid.is_empty() => stat.rsplit_once(')').is_none_or(|(_, rest)| !rest.trim_start().starts_with('Z')),
+            _ => false,
+        }
     }
 }
 

@@ -172,7 +172,7 @@ if command -v php >/dev/null 2>&1 && command -v curl >/dev/null 2>&1; then
         && ok "delete from another site is refused" || fail "delete from another site is refused"
     [ "$(curl -s -o /dev/null -w '%{http_code}' "$URL?action=delete&id=$ORDER&token=$TOKEN")" = 400 ] \
         && ok "delete with GET is refused" || fail "delete with GET is refused"
-    check "all 4 mails are still there" sh -c "[ \"\$(ls '$PREFIX/mailoutput' | wc -l)\" = 4 ]"
+    check "all 4 mails are still there" sh -c "[ \"\$(ls '$PREFIX/mailoutput' | wc -l)\" -eq 4 ]"
     [ "$(curl -s -o /dev/null -w '%{http_code}' -d "action=delete&id=$ORDER&token=$TOKEN" "$URL")" = 200 ] \
         && ok "delete with the token" || fail "delete with the token"
     check "the mail is gone" sh -c "[ ! -e '$PREFIX/mailoutput/$ORDER' ]"
