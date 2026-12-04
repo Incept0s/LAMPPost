@@ -6,7 +6,7 @@
 
 **An XAMPP-style local web stack, built on your distribution's own packages.**
 
-[Website](https://incept0s.github.io/lamppost/) · [Download](../../releases/latest)
+[Website](https://incept0s.github.io/LAMPPost/) · [Download](../../releases/latest)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Fedora](https://img.shields.io/badge/Fedora-43%2B-51a2da.svg)](https://fedoraproject.org/)
@@ -99,7 +99,7 @@ Apache or install packages, which is the whole point of LAMPPost.
 ### From source
 
 ```bash
-git clone https://github.com/Incept0s/lamppost.git
+git clone https://github.com/Incept0s/LAMPPost.git
 cd lamppost
 ./install.sh
 ```
