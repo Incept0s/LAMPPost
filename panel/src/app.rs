@@ -1148,14 +1148,13 @@ impl App {
         let mut php_versions = false;
         let mut view_log: Option<std::path::PathBuf> = None;
 
-        for index in 0..self.modules.len() {
+        for (index, module) in self.modules.iter().enumerate() {
             if index > 0 {
                 ui.add_space(2.0);
                 let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), egui::Sense::hover());
                 ui.painter().rect_filled(rect, 0.0, p.border);
                 ui.add_space(2.0);
             }
-            let module = &self.modules[index];
             let (key, name, info, engine) = (
                 module.key.to_string(),
                 module.name.to_string(),
