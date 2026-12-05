@@ -20,7 +20,8 @@ fi
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 TOOLS=${LAMPPOST_TOOLS:-$ROOT/tools/target/release}
-T=$(mktemp -d)
+# physical path: macOS's temp dir sits behind the /var -> /private/var symlink
+T=$(cd "$(mktemp -d)" && pwd -P)
 PREFIX=$T/prefix
 APPS=$PREFIX/apps
 NODES=$PREFIX/node
