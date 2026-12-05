@@ -99,8 +99,9 @@ if [ "${1:-}" = "--root-part" ]; then
     [ "$owner" != root ] || die "LAMPPost must belong to a normal user"
     group=$(id -gn "$owner")
 
-    # macOS: ports below 1024 are allowed for every program and Homebrew's
-    # files belong to you - creating /opt/lamppost is all there is to do
+    # macOS: ports below 1024 are open to every program (on all interfaces;
+    # see "for this computer only" below) and Homebrew's files belong to
+    # you - creating /opt/lamppost is all there is to do
     if [ "$LAMPPOST_OS" = macos ]; then
         install -d -m 755 -o "$owner" -g "$group" "$PREFIX"
         chown -R "$owner:$group" "$PREFIX"
@@ -257,7 +258,7 @@ put() {  # <source> <destination> <mode>
 # macOS's bash 3.2 and the /usr/bin/python3 that needs Xcode
 fix_shebang() {  # <file>
     [ "$LAMPPOST_OS" = macos ] || return 0
-    case "$(head -n1 "$1" 2>/dev/null)" in
+    case "$(head -n1 "$1" 2>/dev/null | tr -d '\0')" in
         '#!/bin/bash') sed_i "1s|.*|#!$BASH_BIN|" "$1" ;;
         '#!/usr/bin/python3') sed_i "1s|.*|#!$PYTHON_BIN|" "$1" ;;
     esac
@@ -346,6 +347,22 @@ if [ ! -e "$PREFIX/ftp/lamppost-ftp.ini" ] || [ "$FORCE_CONFIG" -eq 1 ]; then
     render "$SRC/templates/ftp/lamppost-ftp.ini"    "$PREFIX/ftp/lamppost-ftp.ini"
     chmod 600 "$PREFIX/ftp/lamppost-ftp.ini"
     say "FTP login: user \"lamppost\", password \"$FTP_PASSWORD\" (in ftp/lamppost-ftp.ini)"
+fi
+
+# macOS lets normal programs open ports below 1024 only on all interfaces,
+# not on 127.0.0.1 alone: Apache listens on all of them and answers only
+# this computer. <If> is applied last, after .htaccess files and <Location>.
+if [ "$LAMPPOST_OS" = macos ]; then
+    for conf in httpd.conf extra/httpd-ssl.conf; do
+        sed_i -E 's/^Listen 127\.0\.0\.1:([0-9]+)$/Listen \1/; /^Listen \[::1\]:[0-9]+$/d' "$PREFIX/apache/conf/$conf"
+    done
+    grep -q '^# for this computer only' "$PREFIX/apache/conf/httpd.conf" || cat >> "$PREFIX/apache/conf/httpd.conf" <<'CONF'
+
+# for this computer only (macOS: Apache listens on all interfaces)
+<If "! -R '127.0.0.0/8' && ! -R '::1'">
+    Require all denied
+</If>
+CONF
 fi
 
 # Migrate configs from the earlier root-based LAMPPost (only our own lines)

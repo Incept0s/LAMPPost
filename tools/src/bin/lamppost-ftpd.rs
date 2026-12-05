@@ -1079,16 +1079,23 @@ fn main() {
     };
     let (server, address, port) = load(&prefix);
     let host = address.trim_start_matches('[').trim_end_matches(']');
-    let listener = TcpListener::bind((host, port))
+    let (listener, local_only) = lamppost_tools::process::listen(host, port)
         .unwrap_or_else(|error| lamppost_tools::fail(TOOL, &format!("cannot listen on {address}:{port}: {error}"), 1));
     let pidfile = prefix.join("ftp").join("ftpd.pid");
     let _ = std::fs::write(&pidfile, format!("{}\n", std::process::id()));
     let server = Arc::new(server);
-    server.log(&format!("LAMPPost FTP server listening on {address}:{port}"));
+    if local_only {
+        server.log(&format!("LAMPPost FTP server listening on all interfaces, port {port} (macOS), for this computer only"));
+    } else {
+        server.log(&format!("LAMPPost FTP server listening on {address}:{port}"));
+    }
     handle_stop_signals(server.clone(), pidfile);
 
     for stream in listener.incoming() {
         let Ok(mut stream) = stream else { continue };
+        if local_only && !stream.peer_addr().is_ok_and(|peer| lamppost_tools::process::is_local(peer.ip())) {
+            continue;
+        }
         if server.connections.load(Ordering::Relaxed) >= MAX_CONNECTIONS {
             let _ = stream.write_all(b"421 Too many connections. Service temporarily unavailable.\r\n");
             continue;

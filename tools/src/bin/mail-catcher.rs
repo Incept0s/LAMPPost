@@ -12,7 +12,7 @@
 //! with an SMTP user and password sends its mail here unchanged.
 use std::fs::OpenOptions;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpStream;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -444,7 +444,7 @@ fn main() {
     let pidfile = maildir.join("mail.pid");
     let logfile = maildir.join("mail.log");
 
-    let listener = TcpListener::bind(("127.0.0.1", args.port)).unwrap_or_else(|error| {
+    let (listener, local_only) = lamppost_tools::process::listen("127.0.0.1", args.port).unwrap_or_else(|error| {
         lamppost_tools::fail(TOOL, &format!("cannot listen on 127.0.0.1:{}: {error}", args.port), 1)
     });
 
@@ -467,11 +467,15 @@ fn main() {
         counter: AtomicU64::new(0),
         connections: AtomicUsize::new(0),
     });
-    catcher.log(&format!("Mail catcher started on 127.0.0.1:{}, saving to {}", args.port, outdir.display()));
+    let address = if local_only { "all interfaces (macOS), for this computer only, port " } else { "127.0.0.1:" };
+    catcher.log(&format!("Mail catcher started on {address}{}, saving to {}", args.port, outdir.display()));
     handle_stop_signals(catcher.clone(), pidfile);
 
     for stream in listener.incoming() {
         let Ok(mut stream) = stream else { continue };
+        if local_only && !stream.peer_addr().is_ok_and(|peer| lamppost_tools::process::is_local(peer.ip())) {
+            continue;
+        }
         if catcher.connections.load(Ordering::Relaxed) >= MAX_CONNECTIONS {
             let _ = stream.write_all(b"421 Too many connections, try again later\r\n");
             continue;

@@ -217,6 +217,33 @@ pub fn user_exists(user: &str) -> bool {
     user.parse::<libc::uid_t>().is_ok_and(|uid| !unsafe { libc::getpwuid(uid) }.is_null())
 }
 
+/// Listens on `host:port`. macOS lets normal programs open a port below 1024
+/// only on all interfaces, not on one address such as 127.0.0.1: there the
+/// server listens on all of them, and the `true` this returns means it must
+/// turn away every client that is not this computer (see `is_local`).
+pub fn listen(host: &str, port: u16) -> std::io::Result<(std::net::TcpListener, bool)> {
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, TcpListener};
+    match TcpListener::bind((host, port)) {
+        Err(error) if cfg!(target_os = "macos") && error.kind() == std::io::ErrorKind::PermissionDenied => {
+            let any = match host.parse::<IpAddr>() {
+                Ok(ip @ IpAddr::V4(_)) if ip.is_loopback() => IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+                Ok(ip @ IpAddr::V6(_)) if ip.is_loopback() => IpAddr::V6(Ipv6Addr::UNSPECIFIED),
+                _ => return Err(error),
+            };
+            TcpListener::bind((any, port)).map(|listener| (listener, true))
+        }
+        bound => bound.map(|listener| (listener, false)),
+    }
+}
+
+/// Is this client on this computer (a loopback address, also IPv4 as IPv6)?
+pub fn is_local(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(v6.is_loopback(), |v4| v4.is_loopback()),
+        v4 => v4.is_loopback(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -249,5 +276,19 @@ mod tests {
         let mut buffer = 2i32.to_ne_bytes().to_vec();
         buffer.extend_from_slice(b"/usr/bin/x\0\0\0x\0--flag\0ENV=1\0");
         assert_eq!(procargs_arguments(&buffer).unwrap(), b"x\0--flag\0");
+    }
+
+    #[test]
+    fn local_clients() {
+        for ip in ["127.0.0.1", "127.8.9.1", "::1", "::ffff:127.0.0.1"] {
+            assert!(is_local(ip.parse().unwrap()), "{ip}");
+        }
+        for ip in ["192.168.1.5", "0.0.0.0", "::ffff:10.0.0.1", "fe80::1"] {
+            assert!(!is_local(ip.parse().unwrap()), "{ip}");
+        }
+        // where binding is allowed, nothing changes: no fallback, no peer check
+        let (listener, local_only) = listen("127.0.0.1", 0).unwrap();
+        assert!(!local_only);
+        assert!(listener.local_addr().unwrap().ip().is_loopback());
     }
 }
